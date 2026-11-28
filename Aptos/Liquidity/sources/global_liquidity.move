@@ -1,4 +1,4 @@
-module dev::QiaraLiquidityV115 {
+module dev::QiaraLiquidityV116 {
     use std::signer;
     use std::timestamp;
     use std::vector;    
@@ -820,20 +820,30 @@ public fun deposit_token(
         };
     }
 
-    public fun add_accumulated_interest(signer: &signer, token: String, chain: String,provider: String, value: u256, cap: Permission) acquires GlobalVault, Permissions {
-        let vaults = borrow_global_mut<GlobalVault>(@dev);
-        let vault = find_vault(vaults, token, chain, provider);
-        let storage_address_string = non_user_storage_helper(signer, &vault.storage);
+public fun add_accumulated_interest(
+    signer: &signer,
+    token: String,
+    chain: String,
+    provider: String,
+    value: u256,
+    cap: Permission
+): u256 acquires GlobalVault, Permissions {
+    let vaults = borrow_global_mut<GlobalVault>(@dev);
+    let vault = find_vault(vaults, token, chain, provider);
+    let storage_address_string = non_user_storage_helper(signer, &vault.storage);
 
-        let interest_fa = TokensCore::mint(token, chain, (value/1000000000000000000 as u64), TokensCore::give_permission(&borrow_global<Permissions>(@dev).tokens_core));
-        
-        // 1. Physically store the assets in the vault
-        TokensCore::deposit(storage_address_string, vault.storage, interest_fa, chain);
+    let mint_amount = value / 1000000000000000000;   // whole-token units
+    let interest_fa = TokensCore::mint(
+        token, chain, (mint_amount as u64),
+        TokensCore::give_permission(&borrow_global<Permissions>(@dev).tokens_core)
+    );
 
-        // 2. Increment the rewards counter (which inflates the share price for existing LPs)
-        vault.total_accumulated_interest = vault.total_accumulated_interest + value;
+    TokensCore::deposit(storage_address_string, vault.storage, interest_fa, chain);
 
-    }
+    vault.total_accumulated_interest = vault.total_accumulated_interest + value;
+
+    value   // or mint_amount, see note below
+}
 
     public fun update_incentive_index(token: String, chain: String, provider: String, _cap: Permission) acquires GlobalVault {
         let vaults = borrow_global_mut<GlobalVault>(@dev);
@@ -1406,7 +1416,7 @@ struct UserRewardDetail has copy, drop, store {
             let lp_seed = *String::bytes(&token);
             vector::append(&mut lp_seed, *String::bytes(&chain));
             vector::append(&mut lp_seed, *String::bytes(&provider));
-            vector::append(&mut lp_seed, b"-V115-LP"); // 🟢 Unique seed for V115
+            vector::append(&mut lp_seed, b"-V116-LP"); // 🟢 Unique seed for V116
 
             let lp_constructor_ref = object::create_named_object(admin, lp_seed);
             let lp_object_signer = object::generate_signer(&lp_constructor_ref);
