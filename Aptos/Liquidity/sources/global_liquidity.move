@@ -1,4 +1,4 @@
-module dev::QiaraLiquidityV114 {
+module dev::QiaraLiquidityV115 {
     use std::signer;
     use std::timestamp;
     use std::vector;    
@@ -1406,7 +1406,7 @@ struct UserRewardDetail has copy, drop, store {
             let lp_seed = *String::bytes(&token);
             vector::append(&mut lp_seed, *String::bytes(&chain));
             vector::append(&mut lp_seed, *String::bytes(&provider));
-            vector::append(&mut lp_seed, b"-V114-LP"); // 🟢 Unique seed for V114
+            vector::append(&mut lp_seed, b"-V115-LP"); // 🟢 Unique seed for V115
 
             let lp_constructor_ref = object::create_named_object(admin, lp_seed);
             let lp_object_signer = object::generate_signer(&lp_constructor_ref);

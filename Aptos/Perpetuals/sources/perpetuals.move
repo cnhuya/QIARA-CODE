@@ -18,8 +18,8 @@ module dev::QiaraPerpsV86 {
     use dev::QiaraNonceV4::{Self as Nonce, Access as NonceAccess};
     use dev::QiaraVaultsV118::{Self as Market, Access as MarketAccess};
 
-    use dev::QiaraLiquidityV114::{Self as Liquidity};
-    use dev::QiaraTokenVaultsV114::{Self as TokenVaults, Access as TokenVaultsAccess};
+    use dev::QiaraLiquidityV115::{Self as Liquidity};
+    use dev::QiaraTokenVaultsV115::{Self as TokenVaults, Access as TokenVaultsAccess};
 
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraCapabilitiesV26::{Self as capabilities};
