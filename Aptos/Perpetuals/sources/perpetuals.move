@@ -350,7 +350,7 @@ module dev::QiaraPerpsV86 {
         accrue_interest_internal(copy user, copy shared, copy asset);
 
         let market = get_market(asset);
-        let (_, impact_fee) = TokensMetadata::impact(asset, size, market.shorts + market.longs, isLong, utf8(b"Perps"), TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).metadata));
+        let (_, impact_fee) = TokensMetadata::impact(asset, size, market.shorts + market.longs, isLong, TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).metadata));
      
         handle_gas_fee(shared, user, asset);
 
