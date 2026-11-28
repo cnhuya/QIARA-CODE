@@ -1,4 +1,4 @@
-module dev::QiaraTokensQiaraV92 {
+module dev::QiaraTokensQiaraV94 {
     use std::signer;
     use std::option;
     use std::vector;
@@ -126,12 +126,12 @@ module dev::QiaraTokensQiaraV92 {
             // Register native dispatch hooks to ensure dynamic burn fees on all transfers
             let withdraw_hook = function_info::new_function_info(
                 admin,
-                utf8(b"QiaraTokensQiaraV92"),
+                utf8(b"QiaraTokensQiaraV94"),
                 utf8(b"withdraw"),
             );
             let deposit_hook = function_info::new_function_info(
                 admin,
-                utf8(b"QiaraTokensQiaraV92"),
+                utf8(b"QiaraTokensQiaraV94"),
                 utf8(b"deposit"),
             );
             dispatchable_fungible_asset::register_dispatch_functions(

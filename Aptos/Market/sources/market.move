@@ -1,4 +1,4 @@
-module dev::QiaraVaultsV117 {
+module dev::QiaraVaultsV118 {
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::timestamp;
@@ -18,20 +18,20 @@ module dev::QiaraVaultsV117 {
     use aptos_framework::coin;
     use aptos_framework::aptos_coin::AptosCoin;
 
-    use dev::QiaraTokensCoreV92::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
-    use dev::QiaraTokensOmnichainV92::{Self as TokensOmnichain};
-    use dev::QiaraTokensMetadataV92::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
-    use dev::QiaraTokensTiersV92::{Self as TokensTiers};
-    use dev::QiaraWrapperGateV92::{Self as WrapperGate};
+    use dev::QiaraTokensCoreV94::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
+    use dev::QiaraTokensOmnichainV94::{Self as TokensOmnichain};
+    use dev::QiaraTokensMetadataV94::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
+    use dev::QiaraTokensTiersV94::{Self as TokensTiers};
+    use dev::QiaraWrapperGateV94::{Self as WrapperGate};
 
-    use dev::QiaraMarginV92::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRanksV92::{Self as Points, Access as PointsAccess};
-    use dev::QiaraRIV92::{Self as RI};
-    use dev::QiaraBurnedQiaraV92::{Self as BurnedQiara};
+    use dev::QiaraMarginV94::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRanksV94::{Self as Points, Access as PointsAccess};
+    use dev::QiaraRIV94::{Self as RI};
+    use dev::QiaraBurnedQiaraV94::{Self as BurnedQiara};
 
-    use dev::QiaraTokenTypesV92::{Self as TokensTypes};
-    use dev::QiaraChainTypesV92::{Self as ChainTypes};
-    use dev::QiaraProviderTypesV92::{Self as ProviderTypes};
+    use dev::QiaraTokenTypesV94::{Self as TokensTypes};
+    use dev::QiaraChainTypesV94::{Self as ChainTypes};
+    use dev::QiaraProviderTypesV94::{Self as ProviderTypes};
 
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraCapabilitiesV26::{Self as capabilities};
@@ -128,17 +128,17 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         Shared::assert_is_sub_owner(shared, sender);
         let amount_u256 = (amount as u256) * 1000000000000000000;
 
-        let (_, _, total_deposited, _, _, _, _, _, _, _, _, _, _) = Liquidity::return_raw_vault(token, chain, provider);
-        let (_, _fee) = TokensMetadata::impact(token, amount_u256 / 1000000000000000000, total_deposited / 1000000000000000000, true, utf8(b"spot"), TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).tokens_metadata));
+        let (_, _, total_deposited, _, _, _, _, _, _, _, _, _, _, _) = Liquidity::return_raw_vault(token, chain, provider);
+        //let (_, _fee) = TokensMetadata::impact(token, amount_u256 / 1000000000000000000, total_deposited / 1000000000000000000, true, utf8(b"spot"), TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).tokens_metadata));
         
-        let (amount_u256_taxed, fee) = assert_minimal_fee(token, chain, provider, amount_u256, _fee);
-        if (amount_u256_taxed == 0) { return };
+        //let (amount_u256_taxed, fee) = assert_minimal_fee(token, chain, provider, amount_u256, _fee);
+        //if (amount_u256_taxed == 0) { return };
 
         // 1. Accrue user's existing balance BEFORE adding the new deposit
         let (_, _, user_borrow_interest, user_lend_rewards, user_points, _, _, _, price, user_gas_reducted, user_xp_increased, _) = new_accrue(validator, shared, sender, token, chain, provider);
 
         // 2. Update global gas rate, bridge provider rewards, and deposit tokens
-        let _gas_rate = Gas::add_deposit(token, amount_u256_taxed, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
+        let _gas_rate = Gas::add_deposit(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
 
         Liquidity::admin_accrue_rewards_from_lz(validator, token, chain, provider, reward, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
         
@@ -151,7 +151,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         let user_lp_store = Shared::ensure_shared_fungible_storage(shared, lp_metadata, Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access));
         fungible_asset::deposit(user_lp_store, shares_fa);
 
-        Margin::add_deposit(shared, sender, token, chain, provider, amount_u256_taxed, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
+        Margin::add_deposit(shared, sender, token, chain, provider, amount_u256, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
 
         // 3. Re-fetch post-deposit vault state (13 values)
         let (
@@ -167,7 +167,8 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
             new_total_shares,
             new_total_staked_locked_fee,
             _,
-            new_fee_index
+            new_fee_index,
+            new_synthetic_index
         ) = Liquidity::return_raw_vault(token, chain, provider);
 
         let new_utilization = Liquidity::get_utilization_ratio(
@@ -207,6 +208,8 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
             Event::create_data_struct(utf8(b"total_native_rewards"), utf8(b"u256"), bcs::to_bytes(&new_total_native_rewards)),
             Event::create_data_struct(utf8(b"total_interest"), utf8(b"u256"), bcs::to_bytes(&new_total_interest)),
             Event::create_data_struct(utf8(b"fee_index"), utf8(b"u128"), bcs::to_bytes(&new_fee_index)),
+            Event::create_data_struct(utf8(b"synthetic_index"), utf8(b"u128"), bcs::to_bytes(&new_synthetic_index)),
+
             Event::create_data_struct(utf8(b"total_apr"), utf8(b"u256"), bcs::to_bytes(&new_total_apr)),
             Event::create_data_struct(utf8(b"borrow_apr"), utf8(b"u256"), bcs::to_bytes(&new_borrow_apr)),
             Event::create_data_struct(utf8(b"utilization"), utf8(b"u256"), bcs::to_bytes(&new_utilization)),
@@ -1747,7 +1750,8 @@ public entry fun stake_raw(
             _total_shares,
             _total_staked_locked_fee,
             last_update,
-            _fee_index
+            _fee_index,
+            _synthethic_index
         ) = Liquidity::return_raw_vault(token, chain, provider);
 
         let utilization = Liquidity::get_utilization_ratio(
@@ -1770,15 +1774,37 @@ public entry fun stake_raw(
         let current_time = timestamp::now_seconds();
         let time_diff = current_time - last_update;
 
-        // 4. CALCULATE BORROW_APR & ACCRUE INTEREST
+       // 4. CALCULATE BORROW_APR & ACCRUE INTEREST
         let (_, total_apr, borrow_apr) = Liquidity::calculate_minimal_apr(id, utilization);
+
         let global_accrued_interest = 0;
         if (total_borrowed > 0 && time_diff > 0) {
             global_accrued_interest = calculate_global_interest(total_borrowed, borrow_apr, (time_diff as u256));
         };
         if (global_accrued_interest > 0) {
-            Liquidity::add_accumulated_interest(signer, token, chain, provider, global_accrued_interest, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
-            Liquidity::add_borrow(token, chain, provider, global_accrued_interest, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
+            let minted_interest = Liquidity::add_accumulated_interest(
+                signer, token, chain, provider, global_accrued_interest,
+                Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity)
+            );
+            if (minted_interest > 0) {
+                Liquidity::add_borrow(
+                    token, chain, provider, minted_interest,
+                    Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity)
+                );
+            };
+        };
+
+        // Synthetic 1/10 passive yield on total_deposited -> call here!
+        let passive_lender_apr = borrow_apr / 10;
+        let passive_lender_interest = 0;
+        if (total_deposited > 0 && passive_lender_apr > 0 && time_diff > 0) {
+            passive_lender_interest = calculate_global_interest(total_deposited, passive_lender_apr, (time_diff as u256));
+        };
+        if (passive_lender_interest > 0) {
+            Liquidity::mint_and_add_accumulated_rewards(
+                signer, token, chain, provider, passive_lender_interest,
+                Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity)
+            );
         };
 
         // Re-fetch vault state after Step 3 & Step 4 updates
@@ -1796,7 +1822,8 @@ public entry fun stake_raw(
             total_shares,
             total_staked_locked_fee,
             _last_update,
-            _fee_index
+            _fee_index,
+            synthethic_index
         ) = Liquidity::return_raw_vault(token, chain, provider);
 
         utilization = Liquidity::get_utilization_ratio(

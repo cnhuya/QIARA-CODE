@@ -15,17 +15,17 @@ module dev::QiaraLiquidityV114 {
     use aptos_framework::from_bcs;
 
 
-    use dev::QiaraTokensMetadataV92::{Self as TokensMetadata};
-    use dev::QiaraTokensCoreV92::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
-    use dev::QiaraTokensTiersV92::{Self as TokensTiers};
+    use dev::QiaraTokensMetadataV94::{Self as TokensMetadata};
+    use dev::QiaraTokensCoreV94::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
+    use dev::QiaraTokensTiersV94::{Self as TokensTiers};
 
-    use dev::QiaraMarginV92::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRanksV92::{Self as Points, Access as PointsAccess};
-    use dev::QiaraBurnedQiaraV92::{Self as BurnedQiara};
+    use dev::QiaraMarginV94::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRanksV94::{Self as Points, Access as PointsAccess};
+    use dev::QiaraBurnedQiaraV94::{Self as BurnedQiara};
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
-    use dev::QiaraChainTypesV92::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV92::{Self as TokensType};
-    use dev::QiaraProviderTypesV92::{Self as ProviderTypes};
+    use dev::QiaraChainTypesV94::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV94::{Self as TokensType};
+    use dev::QiaraProviderTypesV94::{Self as ProviderTypes};
     use dev::QiaraGenesisV4::{Self as Genesis};
 
 // === ERRORS === //
@@ -93,6 +93,7 @@ module dev::QiaraLiquidityV114 {
         total_borrowed: u256,
         total_deposited: u256,
         total_staked: u256,
+        synthetic_rewards_index: u128,           // small additional synthethic yield (for burned qiara holders, just as perk i.e need to deposit their own assets into that vault)
         total_native_accumulated_rewards: u256, // bridged amount of actual total rewards (for everyone)
         total_accumulated_rewards: u256,        // Global tracking of collected fees (for burned qiara holders)
         accumulated_rewards_index: u128,        // Discrete Jump-Index for fees (for burned qiara holders)
@@ -166,12 +167,7 @@ module dev::QiaraLiquidityV114 {
     }
 
 /// 🟢 Initialize a single vault on-demand (Callable by @dev or via Governance Proposal)
-    public entry fun initialize_vault(
-        admin: &signer,
-        token: String,
-        chain: String,
-        provider: String
-    ) acquires GlobalVault, GlobalLPCapabilities {
+    public entry fun initialize_vault(admin: &signer,token: String,chain: String,provider: String) acquires GlobalVault, GlobalLPCapabilities {
         assert!(is_admin(signer::address_of(admin)), ERROR_NOT_ADMIN);
         ProviderTypes::ensure_valid_provider(provider, chain);
 
@@ -295,6 +291,34 @@ module dev::QiaraLiquidityV114 {
         };
     }
 
+    public fun mint_and_add_accumulated_rewards(signer: &signer,token: String,chain: String,provider: String,value: u256,_cap: Permission) acquires GlobalVault, Permissions {
+        let mint_u64 = (value / 1000000000000000000 as u64);
+        if (mint_u64 == 0) {
+            return
+        };
+
+        let vaults = borrow_global_mut<GlobalVault>(@dev);
+        let vault = find_vault(vaults, token, chain, provider);
+        let storage_address_string = non_user_storage_helper(signer, &vault.storage);
+
+        let reward_fa = TokensCore::mint(
+            token,
+            chain,
+            mint_u64,
+            TokensCore::give_permission(&borrow_global<Permissions>(@dev).tokens_core)
+        );
+        TokensCore::deposit(storage_address_string, vault.storage, reward_fa, chain);
+
+        let exact_scaled = (mint_u64 as u256) * 1000000000000000000;
+        vault.total_accumulated_rewards = vault.total_accumulated_rewards + exact_scaled;
+
+        if (vault.total_deposited > 0) {
+            let delta_index = (exact_scaled * 1000000000000000000) / vault.total_deposited;
+            vault.accumulated_rewards_index = vault.accumulated_rewards_index + (delta_index as u128);
+            vault.synthetic_rewards_index = vault.synthetic_rewards_index + (delta_index as u128);
+        };
+    }
+
 public fun admin_accrue_rewards_from_lz(
     signer: &signer,
     token: String, 
@@ -355,16 +379,19 @@ public fun claim_accumulated_fee_rewards(
                     forfeited_u64 = vault_balance;
                 };
 
-                if (forfeited_u64 > 0) {
+if (forfeited_u64 > 0) {
                     let storage_address_string = non_user_storage_helper(signer, &vault.storage);
                     let forfeited_assets = TokensCore::withdraw(storage_address_string, vault.storage, forfeited_u64, chain);
-                    
+
                     if (pending_fee_rewards <= vault.total_accumulated_rewards) {
                         vault.total_accumulated_rewards = vault.total_accumulated_rewards - pending_fee_rewards;
                     } else {
                         vault.total_accumulated_rewards = 0;
                     };
-                    primary_fungible_store::deposit(@dev, forfeited_assets);
+
+                    let dev_store = primary_fungible_store::ensure_primary_store_exists(@dev, TokensCore::get_metadata(token));
+                    let dev_storage_string = non_user_storage_helper(signer, &dev_store);
+                    TokensCore::deposit(dev_storage_string, dev_store, forfeited_assets, chain);
                 };
             };
         };
@@ -945,7 +972,7 @@ public fun deposit_token(
         token: String,
         chain: String,
         provider: String
-    ): (u256, u256, u256, u256, u256, u256, u256, u256, u256, u256, u256, u64, u128) acquires GlobalVault {
+    ): (u256, u256, u256, u256, u256, u256, u256, u256, u256, u256, u256, u64, u128, u128) acquires GlobalVault {
         let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
 
         return (
@@ -961,10 +988,10 @@ public fun deposit_token(
             vault.total_shares,
             vault.total_staked_locked_fee,
             vault.last_update,
-            vault.accumulated_rewards_index
+            vault.accumulated_rewards_index,
+            vault.synthetic_rewards_index
         )
     }
-
     #[view]
     public fun return_raw_vault_incentive(token: String, chain: String,provider: String): (u64, u64, u256) acquires GlobalVault {
         let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
@@ -1434,6 +1461,7 @@ struct UserRewardDetail has copy, drop, store {
                 last_update: timestamp::now_seconds(),
                 total_shares: 0,
                 total_staked: 0,
+                synthetic_rewards_index: 0,
                 total_native_accumulated_rewards: 0,
                 total_accumulated_interest: 0,
                 total_accumulated_rewards: 0,

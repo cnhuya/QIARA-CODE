@@ -1,5 +1,5 @@
     [package]
-    name = "QiaraStoragesV92"
+    name = "QiaraStoragesV94"
     version = "2.1.1"
     authors = []
 
@@ -16,7 +16,7 @@ local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-stdlib"
 
 [dependencies.AptosFramework]
 local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-framework"
-    [dependencies.QiaraTypesV92]
+    [dependencies.QiaraTypesV94]
     git = 'https://github.com/cnhuya/QIARA-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Types'

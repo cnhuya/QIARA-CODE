@@ -1,4 +1,4 @@
-module dev::QiaraTokensMetadataV92{
+module dev::QiaraTokensMetadataV94{
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::vector;
@@ -12,8 +12,8 @@ module dev::QiaraTokensMetadataV92{
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraMathV4::{Self as Math};
 
-    use dev::QiaraTokensTiersV92::{Self as tier};
-    use dev::QiaraTokenTypesV92::{Self as TokensType, TokenChainData};
+    use dev::QiaraTokensTiersV94::{Self as tier};
+    use dev::QiaraTokenTypesV94::{Self as TokensType, TokenChainData};
     use dev::QiaraOracleV17::{Self as oracle, Access as OracleAccess};
 
 // === ERRORS === //
@@ -356,76 +356,14 @@ public entry fun create_metadata(
 
         (x, mc, fdv, (creation as u256), x)
     }
-
     
     #[view]
     public fun calculate_deflationary_bonus(id: u8): (u128) {
-
         ((id as u64) * storage::expect_u64(storage::viewConstant(utf8(b"QiaraMargin"), utf8(b"DEFLATIONARY_LTV_INCREASE"))) as u128)
     }
 
     #[view]
-    public fun calculate_price_impact_spot(token: String, liquidity: u256, value: u256, isDeposit: bool): u256 acquires Tokens {
-        let metadata = get_coin_metadata_by_symbol(token);
-        let token_scale = Math::pow10_u256((metadata.decimals as u8));
-
-        // Both in scale: 1 USD = 1e18 * token_scale
-        let valueUSD = getValue(token, value * 1_000_000_000_000_000_000);
-        let liquidityUSD = getValue(token, liquidity * 1_000_000_000_000_000_000);
-
-        // FDV brought to identical scale: (whole USD) * 1e18 * token_scale
-        let fdvUSD = (metadata.market.fdv as u256) * 1_000_000_000_000_000_000 * token_scale;
-
-        // 1% of FDV
-        let min_liq = fdvUSD / 100;
-
-        // Fallback floor ($100k) if FDV is uninitialized or 0
-        let floor_liq = 100_000 * 1_000_000_000_000_000_000 * token_scale;
-        if (min_liq < floor_liq) {
-            min_liq = floor_liq;
-        };
-
-        liquidityUSD = liquidityUSD + min_liq;
-
-        let price = oracle::viewPrice(token);
-        let impact = (valueUSD * 1_000_000_000_000_000_000) / liquidityUSD;
-
-        if (isDeposit) {
-            (price * impact) / 1_000_000_000_000_000_000
-        } else {
-            ((price * impact) / 1_000_000_000_000_000_000) * 110 / 100
-        }
-    }
-
-
-  /*  #[view]
-    public fun calculate_price_impact_spot(token:String, liquidity: u256, value: u256, isDeposit: bool): (u256) acquires Tokens{
-        let metadata = get_coin_metadata_by_symbol(token);
-        let valueUSD = getValue(token, value*1000000000000000000);
-        let liquidityUSD = getValue(token, liquidity*1000000000000000000);
-        let fdvUSD = ((get_coin_metadata_fdv(&metadata) as u256)*1000000000000000000);
-
-        if (liquidityUSD == 0) {
-            liquidityUSD = 1;
-        };
-
-        liquidityUSD = liquidityUSD + (fdvUSD*1_000_000)/100; // 1% of FDV (the 1_000_000 is here to standarize the scale to match token value and liquidity because 1 milinon is actually 1 token and FDV is without ddecimals.)
-
-        let impact_percentage = (valueUSD*1000000000000000000 / liquidityUSD);
-        let price = oracle::viewPrice(token);
-        
-        let impact = ((valueUSD * 1000000000000000000) / liquidityUSD);
-
-        let result = if (isDeposit) {
-            (price*impact)/1_000_000_000_000_000_000
-        } else {
-            ((price*impact)/1_000_000_000_000_000_000)*110/100
-        };
-        return result
-    }*/
-
-    #[view]
-    public fun calculate_price_impact_perp(token: String, additional_liquidity: u256, value: u256, isLong: bool): (u256) acquires Tokens{
+    public fun calculate_price_impact(token: String, additional_liquidity: u256, value: u256, isLong: bool): (u256) acquires Tokens{
 
         let metadata = get_coin_metadata_by_symbol(token);
         let valueUSD = getValue(token, value*1000000000000000000);
@@ -457,50 +395,7 @@ public entry fun create_metadata(
         return result
     }
 
-
-    #[view]
-    public fun calculate_impact_fee(token: String, size: u256, fee_percentage: u256): u256{
-        //3272526887572493807746-296254759609948020295/3272526887572493807746
-
-        let current_price = oracle::viewPrice(token);
-        let valueUSD = size*current_price;
-
-        let fee = (valueUSD*fee_percentage);
-        return fee/1000000000000000000
-
-        //32725236150456062352521922540000
-    }
-
-    #[view]
-    public fun test_impact_view(token: String, size: u256, liquidity: u256, isPositive: bool, type: String, isLong: bool): (u256,u256,u256,u256,u256) acquires Permissions, Tokens{
-
-        let metadata = get_coin_metadata_by_symbol(token);
-        let oracleID = get_coin_metadata_oracleID(&metadata);
-        let tierID = get_coin_metadata_tier(&metadata);
-
-        let oracle_native_weight = tier::oracle_native_weight(tierID);
-        let percentage_impact = 0;
-        // this needs to be done to assure that price exists in map (it sets the price to current price from oracle, which is enough for initialization)
-        if(!oracle::existsPrice(token)){
-           percentage_impact = oracle::impact_price(token, oracleID, 0, isPositive, oracle_native_weight, oracle::give_permission(&borrow_global<Permissions>(@dev).oracle_access));            
-        };
-
-        let current_price = oracle::viewPrice(token);
-
-        let impact = 0;
-
-        if(type == utf8(b"perps")){
-            (impact) = calculate_price_impact_perp(token, liquidity, size, isLong);
-        } else if (type == utf8(b"spot")){
-            (impact) = calculate_price_impact_spot(token, liquidity, size, isLong);
-        };
-  
-        let fee = percentage_impact*size;
-        //oracle::impact_price(token, (oracleID as u64), impact, isPositive, oracle::give_permission(&borrow_global<Permissions>(@dev).oracle_access));            
-        return(percentage_impact, current_price, impact,fee,0)
-    }
-
-    public fun impact(token: String, size: u256, liquidity: u256, isPositive: bool, type: String, perm:Permission): (u256,u256) acquires Permissions, Tokens {
+    public fun impact(token: String, size: u256, liquidity: u256, isPositive: bool, perm:Permission): (u256,u256) acquires Permissions, Tokens {
         let metadata = get_coin_metadata_by_symbol(token);
         let oracleID = get_coin_metadata_oracleID(&metadata);
         let tierID = get_coin_metadata_tier(&metadata);
@@ -508,11 +403,7 @@ public entry fun create_metadata(
 
         let impact_value = 0;
 
-        if (type == utf8(b"perps")) {
-            impact_value = calculate_price_impact_perp(token, liquidity, size, isPositive);
-        } else if (type == utf8(b"spot")) {
-            impact_value = calculate_price_impact_spot(token, liquidity, size, isPositive);
-        };
+        impact_value = calculate_price_impact(token, liquidity, size, isPositive);
 
         // atomic call: impact_price already calls ensure_price internally
         let percentage_impact = oracle::impact_price(
@@ -530,6 +421,7 @@ public entry fun create_metadata(
 
         return (percentage_impact, fee)
     }
+
     fun tttta(id: u64){
         abort(id);
     }
@@ -562,7 +454,6 @@ public entry fun create_metadata(
     }
 
     fun needed_credit(id: u256): u256{
-
 
         if (id == 1){
             return 10000000000000
@@ -751,55 +642,21 @@ public entry fun create_metadata(
         }
 
     // CALCULATIONS
-    // gets value by usd
-    #[view]
-    public fun getValue(symbol: String, amount: u256): u256 acquires Tokens {
-        let metadata = get_coin_metadata_by_symbol(symbol);
-        let (price, _) = oracle::get_raw_price(symbol);
-        return ((amount as u256) * (price as u256)) / get_coin_metadata_denom(&metadata)
-    }
-
-    // converts usd back to coin value
-    #[view]
-    public fun getValueByCoin(symbol: String, amount: u256): u256 acquires Tokens {
-        let metadata = get_coin_metadata_by_symbol(symbol);
-        let (price, _) = oracle::get_raw_price(symbol);
-        return (((amount as u256) * get_coin_metadata_denom(&metadata)) / (price as u256))
-    }
-
-    // OFF STRUCTS HELPERS
-       /* #[view]
-        public fun t_helper(symbol: String): (u64, u64, u64,u64,u64,u64,u64,u64) acquires Tokens {
-            let metadata = get_coin_metadata(symbol);
-            (
-                get_coin_metadata_rate_scale(&metadata, false),
-                get_coin_metadata_rate_scale(&metadata, true),
-                0,
-               // get_coin_metadata_market_rate(&metadata),
-                get_coin_metadata_market_w_fee(&metadata),
-                0,0,0,0
-            )
+        // gets value by usd
+        #[view]
+        public fun getValue(symbol: String, amount: u256): u256 acquires Tokens {
+            let metadata = get_coin_metadata_by_symbol(symbol);
+            let (price, _) = oracle::get_raw_price(symbol);
+            return ((amount as u256) * (price as u256)) / get_coin_metadata_denom(&metadata)
         }
 
-        public fun get_coin_metadata_rate_scale(metadata: &VMetadata, isLending: bool): u64 {
-            let x = 0;
-            if(!isLending) { x = 200 };
-
-            if(metadata.tier == 1){
-                return storage::expect_u64(storage::viewConstant(utf8(b"QiaraMarket"), utf8(b"MARKET_PERCENTAGE_SCALE"))) - x
-            };
-
-            if(metadata.tier == 255){
-                return storage::expect_u64(storage::viewConstant(utf8(b"QiaraMarket"), utf8(b"MARKET_PERCENTAGE_SCALE"))) - x
-            };
-
-            if(metadata.tier == 254){
-                return storage::expect_u64(storage::viewConstant(utf8(b"QiaraMarket"), utf8(b"MARKET_PERCENTAGE_SCALE"))) - x
-            };
-    
-           storage::expect_u64(storage::viewConstant(utf8(b"QiaraMarket"), utf8(b"MARKET_PERCENTAGE_SCALE"))) - ((metadata.tier as u64)*500u64) - x
+        // converts usd back to coin value
+        #[view]
+        public fun getValueByCoin(symbol: String, amount: u256): u256 acquires Tokens {
+            let metadata = get_coin_metadata_by_symbol(symbol);
+            let (price, _) = oracle::get_raw_price(symbol);
+            return (((amount as u256) * get_coin_metadata_denom(&metadata)) / (price as u256))
         }
-*/
 
         public fun get_coin_metadata_market_w_fee(metadata: &VMetadata): u64 {
             // tier_multiplier * w_fee / new_multiplier_handicap + w_fee
@@ -808,46 +665,42 @@ public entry fun create_metadata(
             let scale = 10_000;
             let w_fee = storage::expect_u64(storage::viewConstant(utf8(b"QiaraMarket"), utf8(b"W_FEE")));
             (metadata.full_tier.multiplier*scale * w_fee) / (storage::expect_u64(storage::viewConstant(utf8(b"QiaraMarket"), utf8(b"NEW_MULTIPLIER_HANDICAP")))) + w_fee
-        
         }
-
 
         #[view]
         public fun get_coin_metadata_by_symbol(res: String): VMetadata acquires Tokens {
-            let vault_list = borrow_global_mut<Tokens>(@dev);
-            let len = vector::length(&vault_list.list);
+        let vault_list = borrow_global_mut<Tokens>(@dev);
+        let len = vector::length(&vault_list.list);
 
-            let price = 0;
-            let denom = 0;
+        let price = 0;
+        let denom = 0;
 
-            while (len > 0) {
-                let metadat = vector::borrow(&vault_list.list, len - 1);
-                if (metadat.symbol == res) {
-                    // In QiaraTokensMetadataV92::get_coin_metadata_by_symbol:
-                    let (_, price_decimals) = oracle::get_raw_price(metadat.oracleID);
-                    price = (oracle::viewPrice(metadat.symbol) as u64);
-                    denom = Math::pow10_u256((price_decimals as u8));
-                    let tier = Tier { tierName: tier::convert_tier_to_string(metadat.tier), efficiency: tier::tier_efficiency(metadat.tier), multiplier: tier::tier_multiplier(metadat.tier) };
+        while (len > 0) {
+            let metadat = vector::borrow(&vault_list.list, len - 1);
+            if (metadat.symbol == res) {
+                // In QiaraTokensMetadataV94::get_coin_metadata_by_symbol:
+                let (_, price_decimals) = oracle::get_raw_price(metadat.oracleID);
+                price = (oracle::viewPrice(metadat.symbol) as u64);
+                denom = Math::pow10_u256((price_decimals as u8));
+                let tier = Tier { tierName: tier::convert_tier_to_string(metadat.tier), efficiency: tier::tier_efficiency(metadat.tier), multiplier: tier::tier_multiplier(metadat.tier) };
 
-
-                    return VMetadata { 
-                        symbol: metadat.symbol,
-                        tier: metadat.tier,
-                        deflation_tier: metadat.deflation_tier,
-                        decimals: metadat.decimals, 
-                        native_data: TokensType::get_token_all_chains_data(metadat.symbol),
-                        oracleID: metadat.oracleID, 
-                        creation: metadat.creation,
-                        credit: metadat.credit,
-                        price: Price { price: price, denom: (denom as u64) },
-                        market: calculate_market(metadat),
-                        tokenomics: metadat.tokenomics,
-                        full_tier: tier,
-                    };
+                return VMetadata { 
+                    symbol: metadat.symbol,
+                    tier: metadat.tier,
+                    deflation_tier: metadat.deflation_tier,
+                    decimals: metadat.decimals, 
+                    native_data: TokensType::get_token_all_chains_data(metadat.symbol),
+                    oracleID: metadat.oracleID, 
+                    creation: metadat.creation,
+                    credit: metadat.credit,
+                    price: Price { price: price, denom: (denom as u64) },
+                    market: calculate_market(metadat),
+                    tokenomics: metadat.tokenomics,
+                    full_tier: tier,
                 };
-                len = len - 1;
             };
-
-            abort(ERROR_COIN_RESOURCE_NOT_FOUND_IN_LIST)
+            len = len - 1;
+        };
+        abort(ERROR_COIN_RESOURCE_NOT_FOUND_IN_LIST)
         }
 }

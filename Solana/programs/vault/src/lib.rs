@@ -8,7 +8,7 @@ declare_id!("3AyGPU1WaKuiawCAmxz6ykY89Wr6NYT1jBBKqmWaQX3L");
 
 const DEFAULT_MIN_RATE: u64 = 2_750_000;
 const DEFAULT_MAX_RATE: u64 = 11_275_000;
-const YIELD_DENOMINATOR: u128 = 360_000_000_000;
+const YIELD_DENOMINATOR: u128 = 259_200_000_000_000; // 360_000_000_000
 
 #[derive(AnchorSerialize, AnchorDeserialize, Serialize, Deserialize, Clone, Debug)]
 pub struct DirectWithdrawPayload {

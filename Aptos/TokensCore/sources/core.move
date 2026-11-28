@@ -1,4 +1,4 @@
-module dev::QiaraTokensCoreV92{
+module dev::QiaraTokensCoreV94{
     use std::signer;
     use std::option;
     use std::vector;
@@ -19,20 +19,20 @@ module dev::QiaraTokensCoreV92{
 
 
     use dev::QiaraMathV4::{Self as Math};
-    use dev::QiaraTokensMetadataV92::{Self as TokensMetadata};
-    use dev::QiaraTokensOmnichainV92::{Self as TokensOmnichain, Access as TokensOmnichainAccess};
-    use dev::QiaraTokensTiersV92::{Self as TokensTiers};
-    use dev::QiaraTokensQiaraV92::{Self as TokensQiara,  Access as TokensQiaraAccess};
+    use dev::QiaraTokensMetadataV94::{Self as TokensMetadata};
+    use dev::QiaraTokensOmnichainV94::{Self as TokensOmnichain, Access as TokensOmnichainAccess};
+    use dev::QiaraTokensTiersV94::{Self as TokensTiers};
+    use dev::QiaraTokensQiaraV94::{Self as TokensQiara,  Access as TokensQiaraAccess};
     use dev::QiaraNonceV4::{Self as Nonce, Access as NonceAccess};
 
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
 
     use event::QiaraEventV1::{Self as Event};
-    use dev::QiaraStoragesV92::{Self as Storages};
+    use dev::QiaraStoragesV94::{Self as Storages};
 
-    use dev::QiaraChainTypesV92::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV92::{Self as TokensType};
-    use dev::QiaraProviderTypesV92::{Self as ProviderTypes};
+    use dev::QiaraChainTypesV94::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV94::{Self as TokensType};
+    use dev::QiaraProviderTypesV94::{Self as ProviderTypes};
 
     const ADMIN: address = @dev;
 
@@ -274,12 +274,12 @@ module dev::QiaraTokensCoreV92{
 
         let deposit = function_info::new_function_info(
             admin,
-            string::utf8(b"QiaraTokensCoreV92"),
+            string::utf8(b"QiaraTokensCoreV94"),
             string::utf8(b"c_deposit"),
         );
         let withdraw = function_info::new_function_info(
             admin,
-            string::utf8(b"QiaraTokensCoreV92"),
+            string::utf8(b"QiaraTokensCoreV94"),
             string::utf8(b"c_withdraw"),
         );
    

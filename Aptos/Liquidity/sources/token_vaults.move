@@ -14,12 +14,12 @@ module dev::QiaraTokenVaultsV114{
     use aptos_framework::account;
     use event::QiaraEventV1::{Self as Event};
 
-    use dev::QiaraTokensMetadataV92::{Self as TokensMetadata};
-    use dev::QiaraTokensCoreV92::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
-    use dev::QiaraTokensTiersV92::{Self as TokensTiers};
+    use dev::QiaraTokensMetadataV94::{Self as TokensMetadata};
+    use dev::QiaraTokensCoreV94::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
+    use dev::QiaraTokensTiersV94::{Self as TokensTiers};
 
-    use dev::QiaraMarginV92::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRanksV92::{Self as Points, Access as PointsAccess};
+    use dev::QiaraMarginV94::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRanksV94::{Self as Points, Access as PointsAccess};
 
     use dev::QiaraSharedV18::{Self as Shared};
     
