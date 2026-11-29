@@ -142,6 +142,12 @@ module event::QiaraEventV1 {
         name: String,
         aux: vector<Data>,
     }
+    #[event]
+    struct QiaraBurned has drop, store {
+        burner: address,
+        amount: u64,
+    }
+
 // === INIT === //
     fun init_module(admin: &signer) {
         assert!(signer::address_of(admin) == @event, 1);

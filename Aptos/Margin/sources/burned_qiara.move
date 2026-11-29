@@ -549,4 +549,19 @@ module dev::QiaraBurnedQiaraV96 {
         };
         (actual_user_dedicated_reward_rate, user_burned, false)
     }
+
+/// TEST ONLY: mints `amount` of `token` and routes it through add_fee,
+/// exactly like a real protocol fee. Admin-only.
+/// `amount` is in raw token units (6 decimals for most tokens, 9 for Solana).
+public entry fun admin_add_test_fees(admin: &signer, token: String, amount: u64) acquires FeePool, Permissions {
+    assert!(signer::address_of(admin) == ADMIN, ERROR_NOT_ADMIN);
+    assert!(amount > 0, ERROR_ZERO_AMOUNT);
+
+    let perms = borrow_global<Permissions>(ADMIN);
+    let core_perm = TokensCore::give_permission(&perms.token_core);
+    let fa = TokensCore::mint(token, utf8(b"Aptos"), amount, core_perm);
+
+    add_fee(admin, token, utf8(b"Aptos"), fa, Permission {});
+}
+
 }
