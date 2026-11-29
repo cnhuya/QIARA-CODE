@@ -306,7 +306,7 @@ module dev::QiaraBurnedQiaraV96 {
 
 
         TokensCore::deposit(shared, obj, new_fa, utf8(b"Aptos"));
-        Event::emit(QiaraBurn { address: signer::address_of(&signer), shared: shared, amount: amount, time: timestamp::now_seconds() });
+        Event::emit_qiaraburn_event(signer::address_of(sender), shared,amount,  timestamp::now_seconds());
     }
 
     /// Claims all accumulated protocol fees (SOL, USDC, etc.) owed to this burned Qiara holder
