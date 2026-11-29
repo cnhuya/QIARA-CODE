@@ -493,33 +493,31 @@ module dev::QiaraTokensQiaraV96 {
         if (debt > infl) { get_minimal_inflation() } else { infl - debt }
     }
 
-    #[view]
-    public fun get_ratio(): (u256, u256, u256) {
-        let metadata = get_metadata();
-        
-        // Using destroy_with_default is safer than destroy_some
-        let q = option::destroy_with_default(fungible_asset::supply(metadata), 0);
-        
-        // Fetch the actual burned amount
-        let burned_qiara = get_burned_qiara_supply();
-        
-        // Return (burned_qiara, qiara_supply, ratio)
-        (burned_qiara, (q as u256), 0)
-    }
+#[view]
+public fun get_ratio(): (u256, u256, u256) {
+    let metadata = get_metadata();
+    
+    // 👇 Also ensure this one is cast to u256
+    let q = (option::destroy_with_default(fungible_asset::supply(metadata), 0) as u256);
+    
+    let burned_qiara = get_burned_qiara_supply();
+    
+    (burned_qiara, q, 0)
+}
 
-    #[view]
-    public fun get_burned_qiara_supply(): u256 {
-        // Replicate the exact seed logic used in init_token
-        let burned_name = utf8(b"Burned Qiara");
-        let seed = bcs::to_bytes(&TokensType::convert_token_nickName_to_name(burned_name));
-        let metadata_address = object::create_object_address(&ADMIN, seed);
-        
-        // Get the metadata object
-        let metadata = object::address_to_object<Metadata>(metadata_address);
-        
-        // Return the supply, defaulting to 0 if something goes wrong
-        option::destroy_with_default(fungible_asset::supply(metadata), 0)
-    }
+#[view]
+public fun get_burned_qiara_supply(): u256 {
+    // Replicate the exact seed logic used in init_token
+    let burned_name = utf8(b"Burned Qiara");
+    let seed = bcs::to_bytes(&TokensType::convert_token_nickName_to_name(burned_name));
+    let metadata_address = object::create_object_address(&ADMIN, seed);
+    
+    // Get the metadata object
+    let metadata = object::address_to_object<Metadata>(metadata_address);
+    
+    // 👇 Add 'as u256' here
+    (option::destroy_with_default(fungible_asset::supply(metadata), 0) as u256)
+}
 
     #[view]
     public fun get_burned_qiara_rate(): u64 {
