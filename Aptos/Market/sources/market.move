@@ -1,4 +1,4 @@
-module dev::QiaraVaultsV118 {
+module dev::QiaraVaultsV119 {
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::timestamp;
@@ -18,20 +18,20 @@ module dev::QiaraVaultsV118 {
     use aptos_framework::coin;
     use aptos_framework::aptos_coin::AptosCoin;
 
-    use dev::QiaraTokensCoreV94::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
-    use dev::QiaraTokensOmnichainV94::{Self as TokensOmnichain};
-    use dev::QiaraTokensMetadataV94::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
-    use dev::QiaraTokensTiersV94::{Self as TokensTiers};
-    use dev::QiaraWrapperGateV94::{Self as WrapperGate};
+    use dev::QiaraTokensCoreV95::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
+    use dev::QiaraTokensOmnichainV95::{Self as TokensOmnichain};
+    use dev::QiaraTokensMetadataV95::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
+    use dev::QiaraTokensTiersV95::{Self as TokensTiers};
+    use dev::QiaraWrapperGateV95::{Self as WrapperGate};
 
-    use dev::QiaraMarginV94::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRanksV94::{Self as Points, Access as PointsAccess};
-    use dev::QiaraRIV94::{Self as RI};
-    use dev::QiaraBurnedQiaraV94::{Self as BurnedQiara};
+    use dev::QiaraMarginV95::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRanksV95::{Self as Points, Access as PointsAccess};
+    use dev::QiaraRIV95::{Self as RI};
+    use dev::QiaraBurnedQiaraV95::{Self as BurnedQiara};
 
-    use dev::QiaraTokenTypesV94::{Self as TokensTypes};
-    use dev::QiaraChainTypesV94::{Self as ChainTypes};
-    use dev::QiaraProviderTypesV94::{Self as ProviderTypes};
+    use dev::QiaraTokenTypesV95::{Self as TokensTypes};
+    use dev::QiaraChainTypesV95::{Self as ChainTypes};
+    use dev::QiaraProviderTypesV95::{Self as ProviderTypes};
 
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraCapabilitiesV26::{Self as capabilities};
@@ -40,8 +40,8 @@ module dev::QiaraVaultsV118 {
 
     use dev::QiaraGasV15::{Self as Gas, Access as GasAccess};
 
-    use dev::QiaraLiquidityV116::{Self as Liquidity, Access as LiquidityAccess};
-    use dev::QiaraTokenVaultsV116::{Self as TokenVaults, Access as TokenVaultsAccess};
+    use dev::QiaraLiquidityV117::{Self as Liquidity, Access as LiquidityAccess};
+    use dev::QiaraTokenVaultsV117::{Self as TokenVaults, Access as TokenVaultsAccess};
 
     use dev::QiaraGenesisV4::{Self as Genesis};
     use dev::QiaraNonceV4::{Self as Nonce};
@@ -392,6 +392,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
             (user_stake_locked_fee * amount_u256) / user_staked
         };
         Liquidity::withdraw_token(validator, shared, token, chain, provider, amount_u256, amount_u256, false, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
+        Liquidity::route_fee_to_pool(validator, token, chain, provider, fee,Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
 
         // Refund only 50% (STAKE_FEE_REFUND) of that proportional fee to the user
         let fee_refund = (proportional_fee * stake_fee_refund) / 100_000_000;
@@ -1664,8 +1665,7 @@ public entry fun stake_raw(
 
 
 // === HELPERS === //
-
-  public fun new_accrue(
+    public fun new_accrue(
         signer: &signer,
         shared: String,
         user: vector<u8>,
@@ -1673,38 +1673,37 @@ public entry fun stake_raw(
         chain: String,
         provider: String
     ): (u256, u256, u256, u256, u256, u256, u256, u256, u256, u256, u256, u256) acquires Permissions {
-        
+
         // 1. FETCH CURRENT BALANCES AND GLOBAL VAULT STATES
         let (
-            user_deposited, 
-            user_borrowed, 
-            user_virtual_deposited, 
-            user_virtual_borrowed, 
-            user_staked, 
-            _user_rewards, 
-            _user_accumulated_rewards_index, 
-            _user_interest, 
-            user_accumulated_interest_index, 
+            user_deposited,
+            user_borrowed,
+            _user_virtual_deposited,
+            user_virtual_borrowed,
+            _user_staked,
+            _user_rewards,
+            _user_accumulated_rewards_index,
+            _user_interest,
+            user_accumulated_interest_index,
             _user_native_accumulated_rewards_index,
             user_incentive_deposit_index,
             user_incentive_borrow_index,
-            user_accumulated_rewards_index_snapshot,
+            _user_fee_index_snapshot,
             _user_stake_locked_fee,
             _user_stake_lock,
             user_last_interacted
         ) = Margin::get_user_raw_balance(shared, token, chain, provider);
 
-// First call (Step 1 of new_accrue)
         let (
             _total_liquidity,
-            total_borrowed, 
-            total_deposited, 
-            total_staked, 
-            _total_accumulated_rewards, 
+            total_borrowed,
+            total_deposited,
+            total_staked,
+            _total_accumulated_rewards,
             _total_native_accumulated_rewards,
-            _total_accumulated_interest, 
-            virtual_borrowed, 
-            virtual_deposited, 
+            _total_accumulated_interest,
+            virtual_borrowed,
+            virtual_deposited,
             _total_shares,
             _total_staked_locked_fee,
             last_update,
@@ -1713,18 +1712,14 @@ public entry fun stake_raw(
         ) = Liquidity::return_raw_vault(token, chain, provider);
 
         let utilization = Liquidity::get_utilization_ratio(
-            total_deposited, 
-            virtual_deposited, 
-            total_borrowed, 
-            virtual_borrowed, 
-            total_staked
+            total_deposited, virtual_deposited, total_borrowed, virtual_borrowed, total_staked
         );
 
         // 2. FETCH TOKEN METADATA -> PRICE
         let metadata = TokensMetadata::get_coin_metadata_by_symbol(token);
         let id = (TokensMetadata::get_coin_metadata_tier(&metadata) as u8);
         let price = TokensMetadata::get_coin_metadata_price(&metadata);
-        
+
         // 3. UPDATE VAULT
         Liquidity::update(token, chain, provider, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
         Liquidity::update_incentive_index(token, chain, provider, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
@@ -1732,7 +1727,7 @@ public entry fun stake_raw(
         let current_time = timestamp::now_seconds();
         let time_diff = current_time - last_update;
 
-       // 4. CALCULATE BORROW_APR & ACCRUE INTEREST
+        // 4. CALCULATE BORROW_APR & ACCRUE INTEREST
         let (_, total_apr, borrow_apr) = Liquidity::calculate_minimal_apr(id, utilization);
 
         let global_accrued_interest = 0;
@@ -1752,44 +1747,26 @@ public entry fun stake_raw(
             };
         };
 
-        // Synthetic 1/10 passive yield on total_deposited -> call here!
-        let passive_lender_apr = borrow_apr / 10;
-        let passive_lender_interest = 0;
-        if (total_deposited > 0 && passive_lender_apr > 0 && time_diff > 0) {
-            passive_lender_interest = calculate_global_interest(total_deposited, passive_lender_apr, (time_diff as u256));
-        };
-        if (passive_lender_interest > 0) {
-            Liquidity::mint_and_add_accumulated_rewards(
-                signer, token, chain, provider, passive_lender_interest,
-                Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity)
-            );
-        };
-
-        // Re-fetch vault state after Step 3 & Step 4 updates
-
+        // Re-fetch vault state after the updates above
         let (
             _total_liquidity,
-            total_borrowed, 
-            total_deposited, 
-            total_staked, 
-            total_accumulated_rewards, 
+            total_borrowed,
+            total_deposited,
+            total_staked,
+            _total_accumulated_rewards,
             total_native_accumulated_rewards,
-            total_accumulated_interest, 
-            virtual_borrowed, 
-            virtual_deposited, 
+            total_accumulated_interest,
+            virtual_borrowed,
+            virtual_deposited,
             total_shares,
             total_staked_locked_fee,
             _last_update,
             _fee_index,
-            synthethic_index
+            _synthethic_index
         ) = Liquidity::return_raw_vault(token, chain, provider);
 
         utilization = Liquidity::get_utilization_ratio(
-            total_deposited,
-            virtual_deposited,
-            total_borrowed,
-            virtual_borrowed,
-            total_staked
+            total_deposited, virtual_deposited, total_borrowed, virtual_borrowed, total_staked
         );
         (_, total_apr, borrow_apr) = Liquidity::calculate_minimal_apr(id, utilization);
 
@@ -1803,34 +1780,18 @@ public entry fun stake_raw(
             Margin::add_borrow(shared, user, token, chain, provider, user_interest_accrued, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
         };
 
-        // 6. GATED ACCUMULATED FEE REWARDS (via accumulated_rewards_index)
-        let (new_user_fee_index, user_interest_reward) = Liquidity::claim_accumulated_fee_rewards(
-            signer,
-            shared,
-            user,
-            token,
-            chain,
-            provider,
-            user_deposited,
-            (user_accumulated_rewards_index_snapshot as u128),
-            Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity)
-        );
+        // 6. (removed) fee rewards are claimed from the BurnedQiara fee pool, not per vault
 
         // 7. DUAL-INDEX VIRTUAL CREDIT INCENTIVE DISTRIBUTION
         let (new_user_incentive_deposit_index, new_user_incentive_borrow_index) = Liquidity::distribute_rewards(
-            shared, 
-            user, 
-            token, 
-            chain, 
-            provider, 
-            user_deposited,
-            user_borrowed,
-            (user_incentive_deposit_index as u128), 
-            (user_incentive_borrow_index as u128), 
+            shared, user, token, chain, provider,
+            user_deposited, user_borrowed,
+            (user_incentive_deposit_index as u128),
+            (user_incentive_borrow_index as u128),
             Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity)
         );
 
-        // 8. GAS & POINTS
+        // 8. GAS & POINTS  (unchanged)
         let (total_user_usd, _, _, _, _, _, _, _, _, _) = Margin::get_user_total_usd(shared);
         let (user_gas_index, user_last_time_interacted) = Shared::extract_raw_gas_relations(Shared::return_shared_ownership_new(shared));
 
@@ -1840,9 +1801,9 @@ public entry fun stake_raw(
         };
 
         Shared::update_gas_index(shared, gas_index, Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access));
-        
+
         let base_points_reward = calculate_deposit_points(TokensMetadata::getValue(token, user_deposited), user_last_interacted);
-        
+
         let ownership = Shared::return_shared_ownership_new(shared);
         let (xp_tax, fee_tax) = Shared::extract_raw_params(ownership);
         let used_ref_code = Shared::extract_used_ref_code(ownership);
@@ -1867,19 +1828,17 @@ public entry fun stake_raw(
         let points_reward = actual_xp_earned_for_ref_code_user;
         Points::add_experience(shared, points_reward, Points::give_permission(&borrow_global<Permissions>(@dev).points));
 
-        // 9. SAVE ALL USER CHECKPOINT INDICES
-        Margin::update_accumulated_rewards_index(shared, user, token, chain, provider, (new_user_fee_index as u256), Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
-        Margin::update_reward_index(shared, user, token, chain, provider, total_accumulated_rewards, Margin::give_permission(&borrow_global<Permissions>(@dev).margin)); 
-        Margin::update_interest_index(shared, user, token, chain, provider, total_accumulated_interest, Margin::give_permission(&borrow_global<Permissions>(@dev).margin)); 
+        // 9. SAVE USER CHECKPOINT INDICES (fee-index and reward-index writes removed)
+        Margin::update_interest_index(shared, user, token, chain, provider, total_accumulated_interest, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
         Margin::update_incentive_indices(shared, user, token, chain, provider, (new_user_incentive_deposit_index as u256), (new_user_incentive_borrow_index as u256), Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
         Margin::update_time(shared, user, token, chain, provider, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
         Margin::update_native_reward_index(shared, user, token, chain, provider, total_native_accumulated_rewards, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
 
         return (
-            total_accumulated_rewards, 
-            total_accumulated_interest, 
-            user_interest_accrued, 
-            user_interest_reward, 
+            0,                                   // was total_accumulated_rewards (fees now live in the pool)
+            total_accumulated_interest,
+            user_interest_accrued,
+            0,                                   // was user_interest_reward (fees now claimed via claim_fees)
             points_reward,
             total_apr,
             borrow_apr,
@@ -1899,22 +1858,18 @@ public entry fun stake_raw(
             };
         return (storage_address_bytes)
     }
+
     // FEE MUST be atleast 1 FRACTION of a token (1/1e6)
-    fun handle_withdrawal_fee(token: String, chain: String, provider: String, amount: u256): (u256, u256) acquires Permissions{
+    fun handle_withdrawal_fee(token: String, chain: String, provider: String, amount: u256): (u256, u256) {
         let metadata = TokensMetadata::get_coin_metadata_by_symbol(token);
-        //tttta(100);
         let w_fee_percentage = TokensMetadata::get_coin_metadata_market_w_fee(&metadata);
-        //tttta(101);
-        let w_fee = (amount*(w_fee_percentage as u256))/100_000_000;
-        let combined_fee = w_fee;
-        if (combined_fee < 1 * 1000000000000000000) {
-            combined_fee =  1 * 1000000000000000000;
-        };
-        
-        Liquidity::add_accumulated_rewards(token, chain, provider, combined_fee, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
-        let taxed_amount = if (amount > combined_fee) { amount - combined_fee } else { 0 };
-        
-        return (taxed_amount, combined_fee)
+        let w_fee = (amount * (w_fee_percentage as u256)) / 100_000_000;
+
+        let min_fee = 1_000000000000000000;
+        let combined_fee = if (w_fee < min_fee) { min_fee } else { w_fee };
+        if (combined_fee > amount) { combined_fee = amount; };   // never charge more than the amount
+
+        (amount - combined_fee, combined_fee)                    // (net, fee)
     }
 
 

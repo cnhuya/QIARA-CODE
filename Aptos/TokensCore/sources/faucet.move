@@ -1,4 +1,4 @@
-module dev::QiaraTokensFaucetV94 {
+module dev::QiaraTokensFaucetV95 {
     use std::string::{Self as string, String, utf8};
     use std::type_info::{Self, TypeInfo};
     use std::signer;
@@ -6,13 +6,13 @@ module dev::QiaraTokensFaucetV94 {
     use std::timestamp;
     use std::bcs;
     use std::vector;
-    use dev::QiaraChainTypesV94::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV94::{Self as TokensType};
+    use dev::QiaraChainTypesV95::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV95::{Self as TokensType};
     use aptos_std::simple_map::{Self as simple_map, SimpleMap as Map};
-    use dev::QiaraProviderTypesV94::{Self as ProviderTypes};
+    use dev::QiaraProviderTypesV95::{Self as ProviderTypes};
 
-    use dev::QiaraTokensCoreV94::{Self as TokensCore, Access as TokensCoreAccess};
-    use dev::QiaraTokensMetadataV94::{Self as TokensMetadata};
+    use dev::QiaraTokensCoreV95::{Self as TokensCore, Access as TokensCoreAccess};
+    use dev::QiaraTokensMetadataV95::{Self as TokensMetadata};
     use dev::QiaraSharedV18::{Self as Shared};
     use dev::QiaraStorageV26::{Self as storage};
 

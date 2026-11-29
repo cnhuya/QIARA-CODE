@@ -1,4 +1,4 @@
-module dev::QiaraMarginV94 {
+module dev::QiaraMarginV95 {
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::vector;
@@ -8,9 +8,9 @@ module dev::QiaraMarginV94 {
     use aptos_std::simple_map::{Self as map, SimpleMap as Map};
     use std::bcs;
 
-    use dev::QiaraRanksV94::{Self as Ranks};
-    use dev::QiaraTokensMetadataV94::{Self as TokensMetadata};
-    use dev::QiaraTokenTypesV94::{Self as TokensType};
+    use dev::QiaraRanksV95::{Self as Ranks};
+    use dev::QiaraTokensMetadataV95::{Self as TokensMetadata};
+    use dev::QiaraTokenTypesV95::{Self as TokensType};
     
     use dev::QiaraMathV4::{Self as QiaraMath};
     use dev::QiaraGenesisV4::{Self as Genesis};
@@ -64,12 +64,9 @@ module dev::QiaraMarginV94 {
         stake_locked_fee: u256,
         rewards: u256,
         interest: u256,
-        native_reward_index_snapshot: u256,
-        reward_index_snapshot: u256,
-        interest_index_snapshot: u256,
+        interest_index_snapshot: u256, 
         incentive_deposit_index: u256,            // <--- FIXED: Split Lender Index
         incentive_borrow_index: u256,             // <--- FIXED: Split Borrower Index
-        accumulated_rewards_index_snapshot: u256, // <--- FIXED: Gated Fee Index
         last_update: u64,
     }
 
@@ -154,11 +151,6 @@ module dev::QiaraMarginV94 {
         balance.incentive_borrow_index = borrow_index;
     }
 
-    public fun update_accumulated_rewards_index(shared: String, user: vector<u8>, token: String, chain: String,provider: String, index: u256, cap: Permission) acquires TokenHoldings{
-        Shared::assert_is_sub_owner(shared, user);
-        let balance = find_balance(borrow_global_mut<TokenHoldings>(@dev),shared, token, chain, provider);
-        balance.accumulated_rewards_index_snapshot = index;
-    }
 
     public fun update_interest_index(shared: String, user: vector<u8>, token: String, chain: String,provider: String, index: u256, cap: Permission) acquires TokenHoldings{
         Shared::assert_is_sub_owner(shared, user);
@@ -172,18 +164,7 @@ module dev::QiaraMarginV94 {
         balance.stake_locked_fee = index;
     }
 
-    public fun update_reward_index(shared: String, user: vector<u8>, token: String, chain: String,provider: String, index: u256, cap: Permission) acquires TokenHoldings{
-        Shared::assert_is_sub_owner(shared, user);
-        let balance = find_balance(borrow_global_mut<TokenHoldings>(@dev),shared, token, chain, provider);
-        balance.reward_index_snapshot = index;
-    }
 
-
-    public fun update_native_reward_index(shared: String, user: vector<u8>, token: String, chain: String,provider: String, index: u256, cap: Permission) acquires TokenHoldings{
-        Shared::assert_is_sub_owner(shared, user);
-        let balance = find_balance(borrow_global_mut<TokenHoldings>(@dev),shared, token, chain, provider);
-        balance.native_reward_index_snapshot = index;
-    }
 
     public fun update_time(shared: String, user: vector<u8>, token: String, chain: String,provider: String, cap: Permission) acquires TokenHoldings{
         Shared::assert_is_sub_owner(shared, user);
@@ -356,9 +337,7 @@ module dev::QiaraMarginV94 {
 // === PUBLIC VIEWS === //
 
     #[view]
-    public fun return_user_position_keys(
-        shared: String
-    ): (vector<String>, vector<String>, vector<String>) acquires TokenHoldings {
+    public fun return_user_position_keys(shared: String): (vector<String>, vector<String>, vector<String>) acquires TokenHoldings {
         let tokens_holdings = borrow_global<TokenHoldings>(@dev);
         let out_tokens = vector::empty<String>();
         let out_chains = vector::empty<String>();
@@ -645,7 +624,7 @@ module dev::QiaraMarginV94 {
     }
 
     #[view]
-    public fun get_user_raw_balance(shared: String, token: String, chain: String, provider: String): ( u256,u256,u256,u256, u256, u256, u256, u256, u256, u256, u256,u256, u256, u256, u64, u64) acquires TokenHoldings {
+    public fun get_user_raw_balance(shared: String, token: String, chain: String, provider: String): ( u256,u256,u256,u256, u256, u256, u256, u256, u256, u256, u256, u64, u64) acquires TokenHoldings {
         let balance  = *find_balance(borrow_global_mut<TokenHoldings>(@dev),shared, token, chain, provider);
         return (
             balance.deposited, 
@@ -654,13 +633,10 @@ module dev::QiaraMarginV94 {
             balance.virtual_borrow, 
             balance.staked, 
             balance.rewards, 
-            balance.reward_index_snapshot, 
             balance.interest, 
             balance.interest_index_snapshot, 
-            balance.native_reward_index_snapshot, 
             balance.incentive_deposit_index, 
             balance.incentive_borrow_index, 
-            balance.accumulated_rewards_index_snapshot, 
             balance.stake_locked_fee,
             balance.last_update,
             balance.stake_lock
@@ -777,12 +753,9 @@ module dev::QiaraMarginV94 {
             stake_unlock: 0,
             rewards: 0,
             interest: 0,
-            native_reward_index_snapshot: 0,
-            reward_index_snapshot: 0,
             interest_index_snapshot: 0,
             incentive_deposit_index: 0,
             incentive_borrow_index: 0,
-            accumulated_rewards_index_snapshot: 0,
             stake_locked_fee: 0,
             last_update: timestamp::now_seconds(),
         };

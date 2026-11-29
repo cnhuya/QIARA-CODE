@@ -1,4 +1,4 @@
-module dev::QiaraPerpsV86 {
+module dev::QiaraPerpsV87 {
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::vector;
@@ -8,28 +8,28 @@ module dev::QiaraPerpsV86 {
     use aptos_std::simple_map::{Self as map, SimpleMap as Map};
     use aptos_framework::account;
 
-    use dev::QiaraMarginV94::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRIV94::{Self as RI};
-    use dev::QiaraRanksV94::{Self as Ranks, Access as RanksAccess};
+    use dev::QiaraMarginV95::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRIV95::{Self as RI};
+    use dev::QiaraRanksV95::{Self as Ranks, Access as RanksAccess};
     use event::QiaraEventV1::{Self as Event};
-    use dev::QiaraTokensMetadataV94::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
+    use dev::QiaraTokensMetadataV95::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
 
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
     use dev::QiaraNonceV4::{Self as Nonce, Access as NonceAccess};
-    use dev::QiaraVaultsV118::{Self as Market, Access as MarketAccess};
+    use dev::QiaraVaultsV119::{Self as Market, Access as MarketAccess};
 
-    use dev::QiaraLiquidityV116::{Self as Liquidity};
-    use dev::QiaraTokenVaultsV116::{Self as TokenVaults, Access as TokenVaultsAccess};
+    use dev::QiaraLiquidityV117::{Self as Liquidity};
+    use dev::QiaraTokenVaultsV117::{Self as TokenVaults, Access as TokenVaultsAccess};
 
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraCapabilitiesV26::{Self as capabilities};
 
-    use dev::QiaraChainTypesV94::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV94::{Self as TokensTypes};
+    use dev::QiaraChainTypesV95::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV95::{Self as TokensTypes};
 
     use dev::QiaraGasV15::{Self as Gas, Access as GasAccess};
 
-    use dev::QiaraPerpsOrdersV86::{Self as Orders};
+    use dev::QiaraPerpsOrdersV87::{Self as Orders};
 
 
 // === ERRORS === //
