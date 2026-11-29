@@ -759,10 +759,37 @@ pub fn get_pseudo_random_range(vault: &mut Vault, payer: &Pubkey) -> Result<u64>
 
     let hash_bytes = anchor_lang::solana_program::keccak::hash(&msg_bytes).to_bytes();
     let val_u64 = u64::from_le_bytes(hash_bytes[..8].try_into().unwrap());
+
+    const DEFAULT_MIN_RATE: u64 = 2_750_000;
+    const DEFAULT_MAX_RATE: u64 = 11_275_000;
+
+    let midpoint = DEFAULT_MIN_RATE + (DEFAULT_MAX_RATE - DEFAULT_MIN_RATE) / 2;
+    let deviation = (DEFAULT_MAX_RATE - DEFAULT_MIN_RATE) / 10; // 10%
+
+    let min_rate = midpoint.saturating_sub(deviation);
+    let max_rate = midpoint.saturating_add(deviation);
+
+    let range_span = max_rate - min_rate + 1;
+
+    Ok(min_rate + (val_u64 % range_span))
+}
+
+/*pub fn get_pseudo_random_range(vault: &mut Vault, payer: &Pubkey) -> Result<u64> {
+    let clock = Clock::get()?;
+    vault.nonce = vault.nonce.wrapping_add(1);
+
+    let mut msg_bytes = Vec::with_capacity(8 + 8 + 32 + 8);
+    msg_bytes.extend_from_slice(&clock.unix_timestamp.to_le_bytes());
+    msg_bytes.extend_from_slice(&clock.slot.to_le_bytes());
+    msg_bytes.extend_from_slice(payer.as_ref());
+    msg_bytes.extend_from_slice(&vault.nonce.to_le_bytes());
+
+    let hash_bytes = anchor_lang::solana_program::keccak::hash(&msg_bytes).to_bytes();
+    let val_u64 = u64::from_le_bytes(hash_bytes[..8].try_into().unwrap());
     
     let range_span = (vault.max_rate.saturating_sub(vault.min_rate) + 1).max(1);
     Ok(vault.min_rate + (val_u64 % range_span))
-}
+}*/
 
 pub fn calculate_yield(balance: u64, last_interacted: i64, current_timestamp: i64, rate: u64) -> u64 {
     if balance > 0 && last_interacted > 0 && current_timestamp > last_interacted {

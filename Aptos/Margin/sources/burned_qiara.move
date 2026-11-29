@@ -54,6 +54,12 @@ module dev::QiaraBurnedQiaraV96 {
         index: Table<String, u256>,              // Fee per 1 burned Qiara unit, scaled 1e18, per token
     }
 
+    struct FeePoolTokenView has copy, drop {
+        token: String,
+        total_pool_collected: u256,
+        pool_index: u256,
+    }
+
     struct UserFee has store {
         weight: u256,
         pending: Table<String, u256>,            // Unclaimed accrued token fees (raw token units)
@@ -406,6 +412,27 @@ module dev::QiaraBurnedQiaraV96 {
     }
 
 // === HELPER & VIEW FUNCTIONS === //
+
+
+    #[view]
+    public fun get_fee_pool_overview(): (u256, vector<FeePoolTokenView>) acquires FeePool {
+        let pool = borrow_global<FeePool>(ADMIN);
+        let result = vector::empty<FeePoolTokenView>();
+        let len = vector::length(&pool.tokens);
+        let i = 0;
+
+        while (i < len) {
+            let token = *vector::borrow(&pool.tokens, i);
+            vector::push_back(&mut result, FeePoolTokenView {
+                token,
+                total_pool_collected: *table::borrow(&pool.total_collected, token),
+                pool_index: *table::borrow(&pool.index, token),
+            });
+            i = i + 1;
+        };
+
+        (pool.total_weight, result)
+    }
 
     #[view]
     public fun get_user_pending_fees(shared: String): (u256, vector<UserFeeView>) acquires BurnedQiara, FeePool {
