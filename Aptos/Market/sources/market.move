@@ -128,7 +128,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         Shared::assert_is_sub_owner(shared, sender);
         let amount_u256 = (amount as u256) * 1000000000000000000;
 
-        let (_, _, total_deposited, _, _, _, _, _, _, _, _, _, _, _) = Liquidity::return_raw_vault(token, chain, provider);
+        let (_, _, total_deposited, _, _, _, _, _, _,  _, _) = Liquidity::return_raw_vault(token, chain, provider);
         //////let (_, _fee) = TokensMetadata::impact(token, amount_u256 / 1000000000000000000, total_deposited / 1000000000000000000, true, utf8(b"spot"), TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).tokens_metadata));
         
         //let (amount_u256, fee) = assert_minimal_fee(token, chain, provider, amount_u256, _fee);
@@ -153,22 +153,21 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
 
         Margin::add_deposit(shared, sender, token, chain, provider, amount_u256, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
 
+
+
         // 3. Re-fetch post-deposit vault state (13 values)
         let (
             _,
             new_total_borrowed,
             new_total_deposited,
             new_total_staked,
-            new_total_rewards,
             new_total_native_rewards,
             new_total_interest,
             new_virtual_borrowed,
             new_virtual_deposited,
             new_total_shares,
             new_total_staked_locked_fee,
-            _,
-            new_fee_index,
-            new_synthetic_index 
+            new_last_update
         ) = Liquidity::return_raw_vault(token, chain, provider);
 
         let new_utilization = Liquidity::get_utilization_ratio(
@@ -204,11 +203,8 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
             Event::create_data_struct(utf8(b"points"), utf8(b"u256"), bcs::to_bytes(&user_points)),
             Event::create_data_struct(utf8(b"lend_rewards"), utf8(b"u256"), bcs::to_bytes(&user_lend_rewards)),
         
-            Event::create_data_struct(utf8(b"total_rewards"), utf8(b"u256"), bcs::to_bytes(&new_total_rewards)),
             Event::create_data_struct(utf8(b"total_native_rewards"), utf8(b"u256"), bcs::to_bytes(&new_total_native_rewards)),
             Event::create_data_struct(utf8(b"total_interest"), utf8(b"u256"), bcs::to_bytes(&new_total_interest)),
-            Event::create_data_struct(utf8(b"fee_index"), utf8(b"u128"), bcs::to_bytes(&new_fee_index)),
-            Event::create_data_struct(utf8(b"synthetic_index"), utf8(b"u128"), bcs::to_bytes(&new_synthetic_index)),
 
             Event::create_data_struct(utf8(b"total_apr"), utf8(b"u256"), bcs::to_bytes(&new_total_apr)),
             Event::create_data_struct(utf8(b"borrow_apr"), utf8(b"u256"), bcs::to_bytes(&new_borrow_apr)),
@@ -237,7 +233,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         Shared::assert_is_sub_owner(shared, sender);
         let amount_u256 = (amount as u256)*1000000000000000000;
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee, last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
         //let (_, _fee) = TokensMetadata::impact(token, amount_u256/1000000000000000000, total_deposited/1000000000000000000, true, utf8(b"spot"), TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).tokens_metadata));
     
         
@@ -255,7 +251,8 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         let shares_fa = Liquidity::deposit_token(validator, token, chain, provider, false, fa, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
         Liquidity::add_stake(token, chain, provider, amount_u256, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
 
-        let (_, _, _, _, user_staked, _, _, _, _, _, _, _, _, _, _, user_lock_period) = Margin::get_user_raw_balance(shared, token, chain, provider);
+
+        let (_, _, _, _, user_staked, _, _, _, _, _,  _, _, user_lock_period) = Margin::get_user_raw_balance(shared, token, chain, provider);
         let current_epoch = Genesis::return_epoch();
         let current_epoch_u256 = (current_epoch as u256);
         let epoch_u256 = (epoch as u256);
@@ -369,7 +366,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         //let sender = bcs::to_bytes(&signer::address_of(validator));
         let amount_u256 = (amount as u256) * 1000000000000000000;
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee, last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
 
         //////let (_, _fee) = TokensMetadata::impact(token, amount_u256 / 1000000000000000000, total_deposited / 1000000000000000000, true, utf8(b"spot"), TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).tokens_metadata));
             
@@ -380,7 +377,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         let gas_rate = Gas::add_withdraw(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
 
         // Fetch user's current staked balance and stake_locked_fee
-        let (_, _, _, _, user_staked, _, _, _, _, _, _, _, _, user_stake_locked_fee, _, stake_lock) = Margin::get_user_raw_balance(shared, token, chain, provider);
+        let (_, _, _, _, user_staked, _, _, _, _, _,  user_stake_locked_fee, _, stake_lock) = Margin::get_user_raw_balance(shared, token, chain, provider);
         assert!(user_staked >= amount_u256, ERROR_INSUFFICIENT_STAKE);
         assert!(stake_lock + 2 <= (Genesis::return_epoch() as u64), ERROR_STAKE_LOCKED);
         let stake_fee_refund = (storage::expect_u64(storage::viewConstant(utf8(b"QiaraMarket"), utf8(b"STAKE_FEE_REFUND"))) as u256); // 500_000 for 50%
@@ -464,7 +461,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
     amount: u64,
     permission: Permission
 ) acquires Permissions {
-    let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee, last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+    let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee, last_update,) = Liquidity::return_raw_vault(token, chain, provider);
 
     let amount_u256 = (amount as u256) * 1000000000000000000;
     
@@ -472,10 +469,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
     if (amount_u256 > 100000000000000000000000000000) {
         amount_u256 = amount_u256 / 1000000000000;
     };
-
-    ////let (_, _fee) = TokensMetadata::impact(token, amount_u256 / 1000000000000000000, total_deposited / 1000000000000000000, true, utf8(b"spot"), TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).tokens_metadata));
-  
-    
+ 
     // 🟢 Use handle_withdrawal_fee (matches withdraw function):
     let (amount_u256, fee) = handle_withdrawal_fee(token, chain, provider, amount_u256);
     if (amount_u256 == 0) { return };
@@ -541,20 +535,14 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
     public fun c_bridge_borrow(validator: &signer, shared: String, sender: vector<u8>,token: String, chain: String, provider: String, amount: u64, permission: Permission) acquires Permissions {
         let amount_u256 = (amount as u256)*1000000000000000000;
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
 
-////        let (_, _fee) = TokensMetadata::impact(token, amount_u256/1000000000000000000, total_deposited/1000000000000000000, true, utf8(b"spot"), TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).tokens_metadata));
-      
-        
+
         let (amount_u256,fee) = handle_withdrawal_fee(token, chain, provider,  amount_u256);
         if(amount_u256 == 0) { return };
 
-
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(validator, shared, sender, token, chain, provider);
         let gas_rate = Gas::add_borrow(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
-        //Liquidity::admin_accrue_rewards_from_lz(validator, token, chain, provider, reward, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
-
-        
 
         let storage = Liquidity::return_storage(token, chain, provider);
         let storage_address_string = non_user_storage_helper(validator, &storage);
@@ -609,7 +597,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
 
     public fun c_bridge_repay(validator: &signer, shared: String, sender: vector<u8>,token: String, chain: String, provider: String, amount: u64, lend_rate: u64, permission: Permission) acquires Permissions {
         let amount_u256 = (amount as u256)*1000000000000000000;
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
         //let (_, fee) = TokensMetadata::impact(token, amount_u256, total_deposited, false, utf8(b"spot"), TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).tokens_metadata));
         
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(validator, shared, sender, token, chain, provider);
@@ -666,8 +654,8 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
     }
 
     public entry fun c_bridge_claim_rewards(validator: &signer,  shared: String, sender: vector<u8>,  token: String, chain: String, provider: String) acquires Permissions {
-        let (_,_,user_deposited, user_borrowed, _, user_rewards, _, user_interest, _, _, _, _, _, _, _,_) = Margin::get_user_raw_balance(shared, token, chain, provider);
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (user_deposited, user_borrowed, _, _, user_staked, user_rewards, user_interest, _, _, _, _, _,_,) = Margin::get_user_raw_balance(shared, token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
 
         let reward_amount = user_rewards;
         let interest_amount = user_interest;
@@ -758,7 +746,6 @@ public entry fun deposit_raw(
         total_borrowed,
         total_deposited,
         total_staked,
-        total_accumulated_rewards,
         total_native_accumulated_rewards,
         total_accumulated_interest,
         virtual_borrowed,
@@ -766,8 +753,6 @@ public entry fun deposit_raw(
         total_shares,
         total_staked_locked_fee,
         last_update,
-        new_fee_index,
-        new_synthethic_index
     ) = Liquidity::return_raw_vault(token, chain, provider);
 
     let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
@@ -842,7 +827,6 @@ public entry fun stake_raw(
         total_borrowed,
         total_deposited,
         total_staked,
-        total_accumulated_rewards,
         total_native_accumulated_rewards,
         total_accumulated_interest,
         virtual_borrowed,
@@ -850,8 +834,6 @@ public entry fun stake_raw(
         total_shares,
         total_staked_locked_fee,
         last_update,
-        new_fee_index,
-        new_synthethic_index
     ) = Liquidity::return_raw_vault(token, chain, provider);
 
 
@@ -866,7 +848,7 @@ public entry fun stake_raw(
     Liquidity::add_stake(token, chain, provider, amount_u256, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
 
     // Retrieve existing user balance and absolute unlock epoch
-    let (_, _, _, _, user_staked, _, _, _, _, _, _, _, _, _, _, user_lock_period) = Margin::get_user_raw_balance(shared, token, chain, provider);
+    let (_, _, _, _, user_staked, _, _, _, _, _, _, _, user_lock_period) = Margin::get_user_raw_balance(shared, token, chain, provider);
     let current_epoch = Genesis::return_epoch();
     let current_epoch_u256 = (current_epoch as u256);
     let epoch_u256 = (epoch as u256);
@@ -946,7 +928,7 @@ public entry fun stake_raw(
         let sender = bcs::to_bytes(&signer::address_of(signer));
         let amount_u256 = (amount as u256) * 1000000000000000000;
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee, last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
 
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
         let gas_rate = Gas::add_deposit(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
@@ -958,7 +940,7 @@ public entry fun stake_raw(
         Liquidity::add_stake(token, chain, provider, amount_u256, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
 
         // Retrieve existing user balance and absolute unlock epoch
-        let (_, _, _, _, user_staked, _, _, _, _, _, _, _, _, _, _, user_lock_period) = Margin::get_user_raw_balance(shared, token, chain, provider);
+        let (_, _, _, _, user_staked, _, _, _, _, _, _, _, user_lock_period) = Margin::get_user_raw_balance(shared, token, chain, provider);
         let current_epoch = Genesis::return_epoch();
         let current_epoch_u256 = (current_epoch as u256);
         let epoch_u256 = (epoch as u256);
@@ -1036,7 +1018,7 @@ public entry fun stake_raw(
         let amount_u256 = (amount as u256) * 1000000000000000000;
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee, last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
 
         let (amount_u256, fee) = handle_withdrawal_fee(token, chain, provider, amount_u256);
         if (amount_u256 == 0) { return };
@@ -1044,7 +1026,7 @@ public entry fun stake_raw(
         let gas_rate = Gas::add_withdraw(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
 
         // Fetch user's current staked balance and stake_locked_fee
-        let (_, _, _, _, user_staked, _, _, _, _, _, _, _, _, user_stake_locked_fee, _, stake_lock) = Margin::get_user_raw_balance(shared, token, chain, provider);
+        let (_, _, _, _, user_staked, _, _, _, _, _,  user_stake_locked_fee, _, stake_lock) = Margin::get_user_raw_balance(shared, token, chain, provider);
         assert!(user_staked >= amount_u256, ERROR_INSUFFICIENT_STAKE);
         assert!(stake_lock + 2 <= (Genesis::return_epoch() as u64), ERROR_STAKE_LOCKED);
         let stake_fee_refund = (storage::expect_u64(storage::viewConstant(utf8(b"QiaraMarket"), utf8(b"STAKE_FEE_REFUND"))) as u256); // 500_000 for 50%
@@ -1124,7 +1106,7 @@ public entry fun stake_raw(
         let amount_u256 = (amount as u256)*1000000000000000000;
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards,total_native_accumulated_rewards,  total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked,total_native_accumulated_rewards,  total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
 
         let gas_rate = Gas::add_deposit(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
         
@@ -1184,7 +1166,8 @@ public entry fun stake_raw(
         let amount_u256 = (amount as u256)*1000000000000000000;
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
+
 
         let (amount_u256, fee) = handle_withdrawal_fee(token, chain, provider,  amount_u256);
         if(amount_u256 == 0) { return };
@@ -1258,7 +1241,8 @@ public entry fun stake_raw(
         let amount_u256 = (amount as u256) * 1000000000000000000;
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender_bytes, token, chain, provider);
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
+
 
         let (amount_u256, fee) = handle_withdrawal_fee(token, chain, provider,  amount_u256);
         if(amount_u256 == 0) { return };
@@ -1312,7 +1296,8 @@ public entry fun stake_raw(
         let sender = bcs::to_bytes(&signer::address_of(signer));
         let amount_u256 = (amount as u256)*1000000000000000000;
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
+
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
 
 ////        let (_, _fee) = TokensMetadata::impact(token, amount_u256/1000000000000000000, total_deposited/1000000000000000000, true, utf8(b"spot"), TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).tokens_metadata));
@@ -1376,7 +1361,7 @@ public entry fun stake_raw(
         let sender = bcs::to_bytes(&signer::address_of(signer));
         let amount_u256 = (amount as u256)*1000000000000000000;
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards,total_native_accumulated_rewards,  total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee,last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked,total_native_accumulated_rewards,  total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee,last_update) = Liquidity::return_raw_vault(token, chain, provider);
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
 
 ////        let (_, _fee) = TokensMetadata::impact(token, amount_u256/1000000000000000000, total_deposited/1000000000000000000, true, utf8(b"spot"), TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).tokens_metadata));
@@ -1433,7 +1418,8 @@ public entry fun stake_raw(
         let sender = bcs::to_bytes(&signer::address_of(signer));
         let amount_u256 = (amount as u256)*1000000000000000000;
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
+
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
 
         let gas_rate = Gas::add_deposit(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
@@ -1484,7 +1470,7 @@ public entry fun stake_raw(
         let sender = bcs::to_bytes(&signer::address_of(signer));
         let amount_u256 = (amount as u256)*1000000000000000000;
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards,total_native_accumulated_rewards,  total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee,last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked,total_native_accumulated_rewards,  total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee,last_update) = Liquidity::return_raw_vault(token, chain, provider);
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
 
         let gas_rate = Gas::add_deposit(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
@@ -1539,7 +1525,7 @@ public entry fun stake_raw(
         let amount_u256 = (amount as u256)*1000000000000000000;
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards,total_native_accumulated_rewards,  total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked,total_native_accumulated_rewards,  total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
 
         let fa = TokensCore::withdraw(shared, primary_fungible_store::ensure_primary_store_exists(signer::address_of(signer),TokensCore::get_metadata(token)), amount, chain);
         
@@ -1589,10 +1575,11 @@ public entry fun stake_raw(
 
     public entry fun claim_rewards(signer: &signer, shared: String, token: String, chain: String, provider: String) acquires Permissions {
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_accumulated_rewards, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee,last_update, new_fee_index, new_synthetic_index) = Liquidity::return_raw_vault(token, chain, provider);
+        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee,last_update) = Liquidity::return_raw_vault(token, chain, provider);
 
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards,  user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, bcs::to_bytes(&signer::address_of(signer)), token, chain, provider);
-        let (_,_,user_deposited, user_borrowed, _, user_rewards, _, user_interest, _, _, _, _, _, _, _,_) = Margin::get_user_raw_balance(shared, token, chain, provider);
+        let (user_deposited, user_borrowed, _, _, _, user_rewards, user_interest, _, _, _, _, _,_) = Margin::get_user_raw_balance(shared, token, chain, provider);
+
 
         let reward_amount = user_rewards;
         let interest_amount = user_interest;
@@ -1682,13 +1669,10 @@ public entry fun stake_raw(
             user_virtual_borrowed,
             _user_staked,
             _user_rewards,
-            _user_accumulated_rewards_index,
             _user_interest,
             user_accumulated_interest_index,
-            _user_native_accumulated_rewards_index,
             user_incentive_deposit_index,
             user_incentive_borrow_index,
-            _user_fee_index_snapshot,
             _user_stake_locked_fee,
             _user_stake_lock,
             user_last_interacted
@@ -1699,7 +1683,6 @@ public entry fun stake_raw(
             total_borrowed,
             total_deposited,
             total_staked,
-            _total_accumulated_rewards,
             _total_native_accumulated_rewards,
             _total_accumulated_interest,
             virtual_borrowed,
@@ -1707,8 +1690,6 @@ public entry fun stake_raw(
             _total_shares,
             _total_staked_locked_fee,
             last_update,
-            _fee_index,
-            _synthethic_index
         ) = Liquidity::return_raw_vault(token, chain, provider);
 
         let utilization = Liquidity::get_utilization_ratio(
@@ -1753,7 +1734,6 @@ public entry fun stake_raw(
             total_borrowed,
             total_deposited,
             total_staked,
-            _total_accumulated_rewards,
             total_native_accumulated_rewards,
             total_accumulated_interest,
             virtual_borrowed,
@@ -1761,8 +1741,6 @@ public entry fun stake_raw(
             total_shares,
             total_staked_locked_fee,
             _last_update,
-            _fee_index,
-            _synthethic_index
         ) = Liquidity::return_raw_vault(token, chain, provider);
 
         utilization = Liquidity::get_utilization_ratio(
@@ -1832,7 +1810,6 @@ public entry fun stake_raw(
         Margin::update_interest_index(shared, user, token, chain, provider, total_accumulated_interest, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
         Margin::update_incentive_indices(shared, user, token, chain, provider, (new_user_incentive_deposit_index as u256), (new_user_incentive_borrow_index as u256), Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
         Margin::update_time(shared, user, token, chain, provider, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
-        Margin::update_native_reward_index(shared, user, token, chain, provider, total_native_accumulated_rewards, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
 
         return (
             0,                                   // was total_accumulated_rewards (fees now live in the pool)
