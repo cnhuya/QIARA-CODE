@@ -1010,22 +1010,10 @@ struct UserRewardDetail has copy, drop, store {
         let scale: u256 = 1000000000000000000;
 
         let (
-            user_deposited,
-            user_borrowed,
-            _uvd,
-            _uvb,
-            _ustk,
-            stored_user_rewards,
-            _uari,
-            _ui,
-            _uaii,
-            _unari,
-            user_incentive_deposit_index,
-            user_incentive_borrow_index,
-            _user_fee_index_snapshot,
-            _uslf,
-            _usl,
-            _uli
+            user_deposited, user_borrowed, _user_virtual_deposited, _user_virtual_borrowed, _user_staked,
+            stored_user_rewards, _user_interest, _user_interest_index,
+            user_incentive_deposit_index, user_incentive_borrow_index,
+            _user_stake_locked_fee, _user_stake_lock, _user_last_interacted
         ) = Margin::get_user_raw_balance(shared, token, chain, provider);
 
         // 1. Realized LP share yield (provider rewards + borrow interest)
@@ -1277,12 +1265,9 @@ struct UserRewardDetail has copy, drop, store {
                 last_update: timestamp::now_seconds(),
                 total_shares: 0,
                 total_staked: 0,
-                synthetic_rewards_index: 0,
                 total_native_accumulated_rewards: 0,
                 total_accumulated_interest: 0,
-                total_accumulated_rewards: 0,
                 virtual_deposited: 0,
-                accumulated_rewards_index: 0,
                 virtual_borrowed: 0,
                 total_borrowed: 0,
                 total_deposited: 0,
