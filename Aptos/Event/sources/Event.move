@@ -143,9 +143,11 @@ module event::QiaraEventV1 {
         aux: vector<Data>,
     }
     #[event]
-    struct QiaraBurned has drop, store {
-        burner: address,
+    struct QiaraBurn has drop, store {
+        address: address,
+        shared: String,
         amount: u64,
+        time: u64
     }
 
 // === INIT === //
