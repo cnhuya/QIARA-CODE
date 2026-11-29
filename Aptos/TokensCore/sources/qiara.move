@@ -22,6 +22,8 @@ module dev::QiaraTokensQiaraV96 {
     use dev::QiaraGenesisV4 as Genesis;
     use dev::QiaraNonceV4 as Nonce;
 
+    use dev::QiaraTokenTypesV96::{Self as TokensType};
+
     const ADMIN: address = @dev;
     const CHAIN_ID_APTOS: u32 = 2;
     const DECIMALS: u8 = 9;
