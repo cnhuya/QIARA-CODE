@@ -18,20 +18,20 @@ module dev::QiaraVaultsV119 {
     use aptos_framework::coin;
     use aptos_framework::aptos_coin::AptosCoin;
 
-    use dev::QiaraTokensCoreV95::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
-    use dev::QiaraTokensOmnichainV95::{Self as TokensOmnichain};
-    use dev::QiaraTokensMetadataV95::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
-    use dev::QiaraTokensTiersV95::{Self as TokensTiers};
-    use dev::QiaraWrapperGateV95::{Self as WrapperGate};
+    use dev::QiaraTokensCoreV96::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
+    use dev::QiaraTokensOmnichainV96::{Self as TokensOmnichain};
+    use dev::QiaraTokensMetadataV96::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
+    use dev::QiaraTokensTiersV96::{Self as TokensTiers};
+    use dev::QiaraWrapperGateV96::{Self as WrapperGate};
 
-    use dev::QiaraMarginV95::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRanksV95::{Self as Points, Access as PointsAccess};
-    use dev::QiaraRIV95::{Self as RI};
-    use dev::QiaraBurnedQiaraV95::{Self as BurnedQiara};
+    use dev::QiaraMarginV96::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRanksV96::{Self as Points, Access as PointsAccess};
+    use dev::QiaraRIV96::{Self as RI};
+    use dev::QiaraBurnedQiaraV96::{Self as BurnedQiara};
 
-    use dev::QiaraTokenTypesV95::{Self as TokensTypes};
-    use dev::QiaraChainTypesV95::{Self as ChainTypes};
-    use dev::QiaraProviderTypesV95::{Self as ProviderTypes};
+    use dev::QiaraTokenTypesV96::{Self as TokensTypes};
+    use dev::QiaraChainTypesV96::{Self as ChainTypes};
+    use dev::QiaraProviderTypesV96::{Self as ProviderTypes};
 
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraCapabilitiesV26::{Self as capabilities};

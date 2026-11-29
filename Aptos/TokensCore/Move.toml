@@ -1,5 +1,5 @@
     [package]
-    name = "QiaraTokensV95"
+    name = "QiaraTokensV96"
     version = "2.1.1"
     authors = []
 
@@ -17,12 +17,12 @@ local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-stdlib"
 
 [dependencies.AptosFramework]
 local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-framework"
-    [dependencies.QiaraTypesV95]
+    [dependencies.QiaraTypesV96]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Types'
 
-    [dependencies.QiaraStoragesV95]
+    [dependencies.QiaraStoragesV96]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Storages'

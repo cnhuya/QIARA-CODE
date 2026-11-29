@@ -1,4 +1,4 @@
-module dev::QiaraMarginV95 {
+module dev::QiaraMarginV96 {
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::vector;
@@ -8,9 +8,9 @@ module dev::QiaraMarginV95 {
     use aptos_std::simple_map::{Self as map, SimpleMap as Map};
     use std::bcs;
 
-    use dev::QiaraRanksV95::{Self as Ranks};
-    use dev::QiaraTokensMetadataV95::{Self as TokensMetadata};
-    use dev::QiaraTokenTypesV95::{Self as TokensType};
+    use dev::QiaraRanksV96::{Self as Ranks};
+    use dev::QiaraTokensMetadataV96::{Self as TokensMetadata};
+    use dev::QiaraTokenTypesV96::{Self as TokensType};
     
     use dev::QiaraMathV4::{Self as QiaraMath};
     use dev::QiaraGenesisV4::{Self as Genesis};

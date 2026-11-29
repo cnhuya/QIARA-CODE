@@ -15,19 +15,19 @@ module dev::QiaraLiquidityV117 {
     use aptos_framework::from_bcs;
 
 
-    use dev::QiaraTokensMetadataV95::{Self as TokensMetadata};
-    use dev::QiaraTokensCoreV95::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
-    use dev::QiaraTokensTiersV95::{Self as TokensTiers};
+    use dev::QiaraTokensMetadataV96::{Self as TokensMetadata};
+    use dev::QiaraTokensCoreV96::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
+    use dev::QiaraTokensTiersV96::{Self as TokensTiers};
 
 
 
-    use dev::QiaraMarginV95::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRanksV95::{Self as Points, Access as PointsAccess};
-    use dev::QiaraBurnedQiaraV95::{Self as BurnedQiara, Access as BurnedQiaraAccess};
+    use dev::QiaraMarginV96::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRanksV96::{Self as Points, Access as PointsAccess};
+    use dev::QiaraBurnedQiaraV96::{Self as BurnedQiara, Access as BurnedQiaraAccess};
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
-    use dev::QiaraChainTypesV95::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV95::{Self as TokensType};
-    use dev::QiaraProviderTypesV95::{Self as ProviderTypes};
+    use dev::QiaraChainTypesV96::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV96::{Self as TokensType};
+    use dev::QiaraProviderTypesV96::{Self as ProviderTypes};
     use dev::QiaraGenesisV4::{Self as Genesis};
 
 // === ERRORS === //

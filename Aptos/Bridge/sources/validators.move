@@ -7,12 +7,12 @@ module dev::QiaraValidatorsV110 {
     use std::string::{String, utf8};
 
     use event::QiaraEventV1::{Self as Event};
-    use dev::QiaraMarginV95::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraMarginV96::{Self as Margin, Access as MarginAccess};
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
     use dev::QiaraGenesisV4::{Self as Genesis};
     use dev::QiaraStorageV26::{Self as storage};
-    use dev::QiaraTokensQiaraV95::{Self as TokensQiara, Access as TokensQiaraAccess};
-    use dev::QiaraTokensCoreV95::{Self as TokensCore, Access as TokensCoreAccess};
+    use dev::QiaraTokensQiaraV96::{Self as TokensQiara, Access as TokensQiaraAccess};
+    use dev::QiaraTokensCoreV96::{Self as TokensCore, Access as TokensCoreAccess};
     use dev::QiaraOracleV17::{Self as Oracle, Access as OracleAccess};
 
     // === ERRORS === //

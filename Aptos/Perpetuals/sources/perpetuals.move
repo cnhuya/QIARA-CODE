@@ -8,11 +8,11 @@ module dev::QiaraPerpsV87 {
     use aptos_std::simple_map::{Self as map, SimpleMap as Map};
     use aptos_framework::account;
 
-    use dev::QiaraMarginV95::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRIV95::{Self as RI};
-    use dev::QiaraRanksV95::{Self as Ranks, Access as RanksAccess};
+    use dev::QiaraMarginV96::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRIV96::{Self as RI};
+    use dev::QiaraRanksV96::{Self as Ranks, Access as RanksAccess};
     use event::QiaraEventV1::{Self as Event};
-    use dev::QiaraTokensMetadataV95::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
+    use dev::QiaraTokensMetadataV96::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
 
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
     use dev::QiaraNonceV4::{Self as Nonce, Access as NonceAccess};
@@ -24,8 +24,8 @@ module dev::QiaraPerpsV87 {
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraCapabilitiesV26::{Self as capabilities};
 
-    use dev::QiaraChainTypesV95::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV95::{Self as TokensTypes};
+    use dev::QiaraChainTypesV96::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV96::{Self as TokensTypes};
 
     use dev::QiaraGasV15::{Self as Gas, Access as GasAccess};
 
