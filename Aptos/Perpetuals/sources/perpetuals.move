@@ -27,7 +27,7 @@ module dev::QiaraPerpsV87 {
     use dev::QiaraChainTypesV96::{Self as ChainTypes};
     use dev::QiaraTokenTypesV96::{Self as TokensTypes};
 
-    use dev::QiaraGasV15::{Self as Gas, Access as GasAccess};
+    use dev::QiaraGasV16::{Self as Gas, Access as GasAccess};
 
     use dev::QiaraPerpsOrdersV87::{Self as Orders};
 

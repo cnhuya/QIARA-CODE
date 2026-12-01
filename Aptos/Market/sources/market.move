@@ -38,7 +38,7 @@ module dev::QiaraVaultsV119 {
 
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
 
-    use dev::QiaraGasV15::{Self as Gas, Access as GasAccess};
+    use dev::QiaraGasV16::{Self as Gas, Access as GasAccess};
 
     use dev::QiaraLiquidityV117::{Self as Liquidity, Access as LiquidityAccess};
     use dev::QiaraTokenVaultsV117::{Self as TokenVaults, Access as TokenVaultsAccess};

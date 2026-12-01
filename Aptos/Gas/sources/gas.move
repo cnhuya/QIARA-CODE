@@ -1,4 +1,4 @@
-module dev::QiaraGasV15 {
+module dev::QiaraGasV16 {
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::vector;
@@ -17,6 +17,7 @@ module dev::QiaraGasV15 {
     const ERROR_LEVERAGE_TOO_LOW: u64 = 3;
     const ERROR_SENDER_DOESNT_MATCH_SIGNER: u64 = 4;
     const ERROR_UNKNOWN_PERP_TYPE: u64 = 5;
+    const ERROR_RESERVE_RATIO_TOO_LOW: u64 = 6;
 
 // === ACCESS === //
     struct Access has store, key, drop {}
@@ -49,7 +50,6 @@ module dev::QiaraGasV15 {
 struct ReserveChange has copy, drop, store {
     ratio: u256,           // proposed ratio, e6 scale
     user_usd_value: u256,  // weight (Oracle-converted notional)
-    timestamp: u64,        // useful for the time-decay variant below
 }
 
 /// === INIT ===
@@ -114,14 +114,10 @@ public fun change_reserve_ratio(
 
     let gas = borrow_global_mut<Gas>(@dev);
     let user_usd_value = Oracle::convert_to_usd(token, user_amount);
-    let now = timestamp::now_seconds();
+
 
     // 1. Append the new proposal
-    vector::push_back(&mut gas.reserve_history, ReserveChange {
-        ratio: new_ratio,
-        user_usd_value,
-        timestamp: now,
-    });
+    vector::push_back(&mut gas.reserve_history, ReserveChange {ratio: new_ratio,user_usd_value,});
 
     // 2. Trim FIFO so we keep at most get_max_reserve_history() entries
     while (vector::length(&gas.reserve_history) > get_max_reserve_history()) {
@@ -351,11 +347,17 @@ public fun change_reserve_ratio(
     public fun return_gas(): Gas acquires Gas {
         return *borrow_global<Gas>(@dev)
     }
+
+    #[view]
+    public fun return_gas_values(): (u256, u256, u64) acquires Gas {
+        let gas =  borrow_global<Gas>(@dev);
+        return (gas.gas, gas.reserve_ratio, gas.avg_leverage)
+    }
+
     #[view]
     public fun get_minimum_perp_reserve_ratio(): u64 {
         storage::expect_u64(storage::viewConstant(utf8(b"QiaraGas"), utf8(b"MINIMUM_PERP_RESERVE_RATIO")))
     }
-
     #[view]
     public fun get_max_reserve_history(): u64 {
         storage::expect_u64(storage::viewConstant(utf8(b"QiaraGas"), utf8(b"MAX_RESERVE_HISTORY")))
