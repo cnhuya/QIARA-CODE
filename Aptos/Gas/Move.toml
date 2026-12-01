@@ -12,11 +12,11 @@
     Extensions = "0x1"
     [dev-addresses]
 
-    [dependencies.AptosStdlib]
-    git = "https://github.com/aptos-labs/aptos-core.git"
- rev = "aa72cce3ac7b5544e0d10823bbdfc3b4331cfb53"
+   [dependencies.AptosStdlib]
+   local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-stdlib"
 
-    subdir = "aptos-move/framework/aptos-stdlib"
+   [dependencies.AptosFramework]
+   local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-framework"
 
     [dependencies.QiaraOracleV17]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
@@ -27,5 +27,10 @@
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Event'
+
+    [dependencies.QiaraStorageV26]
+    git = 'https://github.com/cnhuya/QIARA-CODE.git'
+    rev = 'main'
+    subdir = 'Aptos/Storage'
 
     [dev-dependencies]

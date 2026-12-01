@@ -261,13 +261,14 @@ module dev::QiaraTokensQiaraV96 {
 
     #[view]
     public fun get_metadata(): Object<Metadata> {
-        let metadata_address = object::create_object_address(&ADMIN, b"QIARA");
+        // &object::create_named_object(admin, b"QIARA10");
+        let metadata_address = object::create_object_address(&ADMIN, b"QIARA10");
         object::address_to_object<Metadata>(metadata_address)
     }
 
     #[view]
     public fun get_metadata_address(): address {
-        object::create_object_address(&ADMIN, b"QIARA")
+        object::create_object_address(&ADMIN, b"QIARA10")
     }
 
     // =========================================================================

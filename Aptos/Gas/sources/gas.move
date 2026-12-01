@@ -10,7 +10,7 @@ module dev::QiaraGasV15 {
 
     use event::QiaraEventV1::{Self as Event};
     use dev::QiaraOracleV17::{Self as Oracle};
-
+    use dev::QiaraStorageV26::{Self as storage};
 // === ERRORS === //
     const ERROR_NOT_ADMIN: u64 = 1;
     const ERROR_MARKET_ALREADY_EXISTS: u64 = 2;
@@ -39,28 +39,39 @@ module dev::QiaraGasV15 {
         usd_deposits: u256,
         usd_withdrawals: u256,
         usd_borrows: u256,
+        reserve_ratio: u256,
+        reserve_history: vector<ReserveChange>,   // <-- new
         gas: u256,               // Instantaneous fee rate
         global_gas_index: u256,  // Cumulative global interest index
         last_update: u64,
     }
 
+struct ReserveChange has copy, drop, store {
+    ratio: u256,           // proposed ratio, e6 scale
+    user_usd_value: u256,  // weight (Oracle-converted notional)
+    timestamp: u64,        // useful for the time-decay variant below
+}
+
 /// === INIT ===
     fun init_module(admin: &signer) {
         if (!exists<Gas>(@dev)) {
-            move_to(admin, Gas {
-                usd_perps_volume: 0,
-                avg_leverage: 0,
-                usd_deposits: 0,
-                usd_withdrawals: 0,
-                usd_borrows: 0,
-                gas: 0,
-                global_gas_index: 0, // Starts at 0
-                last_update: timestamp::now_seconds()
-            });
+move_to(admin, Gas {
+    usd_perps_volume: 0,
+    avg_leverage: 0,
+    usd_deposits: 0,
+    usd_withdrawals: 0,
+    usd_borrows: 0,
+    reserve_ratio: 0,            
+    reserve_history: vector::empty(),   // <-- new
+    gas: 0,
+    global_gas_index: 0,
+    last_update: timestamp::now_seconds(),
+});
+
         };
     }
 
-public fun add_leverage(_token: String, leverage: u64, volume: u256, _cap: Permission): u256 acquires Gas {
+    public fun add_leverage(_token: String, leverage: u64, volume: u256, _cap: Permission): u256 acquires Gas {
         let gas = borrow_global_mut<Gas>(@dev);
         
         if (volume == 0) {
@@ -91,6 +102,62 @@ public fun add_leverage(_token: String, leverage: u64, volume: u256, _cap: Permi
 
         return gas_rate
     }
+public fun change_reserve_ratio(
+    token: String,
+    new_ratio: u256,
+    user_amount: u256,
+    _cap: Permission,
+): u256 acquires Gas {
+    let min_ratio = (get_minimum_perp_reserve_ratio() as u256);
+
+    assert!(new_ratio >= min_ratio, ERROR_RESERVE_RATIO_TOO_LOW);
+
+    let gas = borrow_global_mut<Gas>(@dev);
+    let user_usd_value = Oracle::convert_to_usd(token, user_amount);
+    let now = timestamp::now_seconds();
+
+    // 1. Append the new proposal
+    vector::push_back(&mut gas.reserve_history, ReserveChange {
+        ratio: new_ratio,
+        user_usd_value,
+        timestamp: now,
+    });
+
+    // 2. Trim FIFO so we keep at most get_max_reserve_history() entries
+    while (vector::length(&gas.reserve_history) > get_max_reserve_history()) {
+        vector::remove(&mut gas.reserve_history, 0);
+    };
+
+    // 3. Smoothed ratio = USD-weighted average across the window
+    let len = vector::length(&gas.reserve_history);
+    let weighted_sum = 0u256;
+    let total_weight = 0u256;
+    let i = 0;
+    while (i < len) {
+        let e = vector::borrow(&gas.reserve_history, i);
+        weighted_sum = weighted_sum + e.ratio * e.user_usd_value;
+        total_weight = total_weight + e.user_usd_value;
+        i = i + 1;
+    };
+
+    let computed = if (total_weight == 0) {
+        // every caller so far passed 0 notional -> fall back to plain average
+        let sum = 0u256;
+        let j = 0;
+        while (j < len) {
+            sum = sum + vector::borrow(&gas.reserve_history, j).ratio;
+            j = j + 1;
+        };
+        sum / (len as u256)
+    } else {
+        weighted_sum / total_weight
+    };
+
+    // 4. Defensive floor: covers entries stored when the constant was lower
+    //    (or if it's ever raised again later).
+    gas.reserve_ratio = if (computed < min_ratio) { min_ratio } else { computed };
+    gas.reserve_ratio
+}
 
     public fun add_withdraw(token: String, withdraw: u256, _cap: Permission): u256 acquires Gas {
         let gas = borrow_global_mut<Gas>(@dev);
@@ -120,6 +187,8 @@ public fun add_leverage(_token: String, leverage: u64, volume: u256, _cap: Permi
         gas.usd_withdrawals = 0;
         gas.usd_borrows = 0;
         gas.usd_perps_volume = 0;
+        gas.reserve_ratio = 0;
+        gas.reserve_history = vector::empty();
         gas.avg_leverage = 0;
         gas.gas = 0;
         gas.global_gas_index = 0; // Reset index back to 0
@@ -282,4 +351,15 @@ public fun add_leverage(_token: String, leverage: u64, volume: u256, _cap: Permi
     public fun return_gas(): Gas acquires Gas {
         return *borrow_global<Gas>(@dev)
     }
+    #[view]
+    public fun get_minimum_perp_reserve_ratio(): u64 {
+        storage::expect_u64(storage::viewConstant(utf8(b"QiaraGas"), utf8(b"MINIMUM_PERP_RESERVE_RATIO")))
+    }
+
+    #[view]
+    public fun get_max_reserve_history(): u64 {
+        storage::expect_u64(storage::viewConstant(utf8(b"QiaraGas"), utf8(b"MAX_RESERVE_HISTORY")))
+    }
+
+
 }

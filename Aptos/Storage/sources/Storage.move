@@ -240,12 +240,13 @@ module dev::QiaraStorageV26{
 
     }
 
-    public entry fun more3(admin: &signer) acquires ConstantDatabase, {
+    public entry fun more3(admin: &signer) acquires ConstantDatabase,KeyRegistry, ConstantCounter {
         assert!(signer::address_of(admin) == OWNER, ERROR_NOT_ADMIN);
           //      register_constant<u64>(admin, utf8(b"QiaraPoints"), utf8(b"DAILY_CLAIM"), 1_000_000, true, false, ); // 100*level
 //register_constant<u64>(admin, utf8(b"QiaraBridge"), utf8(b"FLAT_USD_FEE"), 10_000, true, false, ); // 0.01$  
- //register_constant<u8>(admin, utf8(b"QiaraBridge"), utf8(b"MINIMUM_UNIQUE_VALIDATORS"), 3, true,  true, ); // 3
- change_constant_safe<u8>(admin, utf8(b"QiaraBridge"), utf8(b"MINIMUM_UNIQUE_VALIDATORS"), 3 ); // 0.1%  
+ register_constant<u64>(admin, utf8(b"QiaraGas"), utf8(b"MINIMUM_PERP_RESERVE_RATIO"), 50_000, true,  true, ); // 0.05x
+  register_constant<u64>(admin, utf8(b"QiaraGas"), utf8(b"MAX_RESERVE_HISTORY"), 5, true,  true, ); // 5 ENTRIES
+ //change_constant_safe<u8>(admin, utf8(b"QiaraBridge"), utf8(b"MINIMUM_UNIQUE_VALIDATORS"), 3 ); // 0.1%  
         //change_constant(admin, utf8(b"QiaraOracle"), utf8(b"ROUND_DURATION_MILISECONDS"), bc::to_bytes(&3000), ); // 0.1%  
      //  change_constant(admin, utf8(b"QiaraMarket"), utf8(b"NEW_MULTIPLIER_HANDICAP"), bc::to_bytes(&10_000_000), ); // 0.0001%  
       //  change_constant(admin, utf8(b"QiaraOracle"), utf8(b"REQUIRED_QUORUM"), bc::to_bytes(&2), ); // 0.001%  
