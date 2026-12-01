@@ -9,16 +9,12 @@ module dev::QiaraPerpsV88 {
     use aptos_framework::account;
 
     use dev::QiaraMarginV97::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRIV97::{Self as RI};
     use dev::QiaraRanksV97::{Self as Ranks, Access as RanksAccess};
     use event::QiaraEventV1::{Self as Event};
-    use dev::QiaraTokensMetadataV97::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
+    use dev::QiaraTokensMetadataV97::{Self as TokensMetadata, Access as TokensMetadataAccess};
 
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
-    use dev::QiaraNonceV4::{Self as Nonce, Access as NonceAccess};
     use dev::QiaraVaultsV120::{Self as Market, Access as MarketAccess};
-
-    use dev::QiaraLiquidityV118::{Self as Liquidity};
     use dev::QiaraTokenVaultsV118::{Self as TokenVaults, Access as TokenVaultsAccess};
 
     use dev::QiaraStorageV26::{Self as storage};
@@ -28,22 +24,21 @@ module dev::QiaraPerpsV88 {
     use dev::QiaraTokenTypesV97::{Self as TokensTypes};
 
     use dev::QiaraGasV16::{Self as Gas, Access as GasAccess};
-
     use dev::QiaraPerpsOrdersV88::{Self as Orders};
-
 
 // === ERRORS === //
     const ERROR_NOT_ADMIN: u64 = 1;
-    const ERROR_MARKET_ALREADY_EXISTS: u64 = 2;
     const ERROR_LEVERAGE_TOO_LOW: u64 = 3;
     const ERROR_SENDER_DOESNT_MATCH_SIGNER: u64 = 4;
-    const ERROR_UNKNOWN_PERP_TYPE: u64 = 5;
     const ERROR_ZERO_SIZE: u64 = 7;
     const ERROR_SIZE_TOO_SMALL: u64 = 8;
     const ERROR_USD_SIZE_TOO_SMALL: u64 = 9;
     const ERROR_NOT_AUTHORIZED_FOR_ORDER_EXECUTION: u64 = 10;
     const ERROR_PRICE_NOT_SETTLED: u64 = 11;
-    const ERROR_NOT_AUTHORIZED: u64 = 12;
+
+    const FUNDING_SCALE: u128 = 1_000_000_000_000;
+    const MAX_FUNDING_APR: u256 = 100_000_000_000; // 10% APR at 100% skew (1e12 scale)
+    const YEAR_SECONDS: u128 = 31_536_000;
 
 // === ACCESS === //
     struct Access has store, key, drop {}
@@ -59,7 +54,6 @@ module dev::QiaraPerpsV88 {
     }
 
 /// === STRUCTS ===
-
     struct Permissions has key {
         margin: MarginAccess,
         metadata: TokensMetadataAccess,
@@ -78,29 +72,20 @@ module dev::QiaraPerpsV88 {
 
     struct Asset has store, key, drop {
         asset: String,
-        ema_price: u256,
         shorts: u256,
         longs: u256,
-        long_interest_index: u128,
-        short_interest_index: u128,
         long_funding_index: u128,
         short_funding_index: u128,
         leverage: u32,
         funding: Funding,
-        last_trade: u64,
-        avg_long_entry: u128,
-        avg_short_entry: u128,
-        last_ema_update: u64,
+        last_funding_update: u64,
     }
-    
+
     struct ViewAsset has store, key, drop {
         asset: String,
-        ema_price: u256,
         shorts: u256,
         longs: u256,
         oi: u256,
-        long_interest_index: u128,
-        short_interest_index: u128,
         long_funding_index: u128,
         short_funding_index: u128,
         leverage: u32,
@@ -108,7 +93,6 @@ module dev::QiaraPerpsV88 {
         price: u128,
         denom: u128,
         funding: Funding,
-        last_trade: u64
     }
 
     struct Position has copy, drop, store {
@@ -117,11 +101,13 @@ module dev::QiaraPerpsV88 {
         isLong: bool,
         leverage: u32,
         last_update: u64,
-        interest_index: u256,
+        long_funding_index: u128,
+        short_funding_index: u128,
+        accrued_funding: u256,
+        accrued_funding_is_profit: bool,
         reserve_chain: String,
         reserve_provider: String,
         reserve_token: String,
-        accrued_interest: u256,
     }
 
     struct ViewPosition has copy, drop, store, key {
@@ -152,7 +138,7 @@ module dev::QiaraPerpsV88 {
     struct UserBook has key, store {
         book: table::Table<String, Map<String, Position>>,
     }
-    
+
     struct Markets has key, store {
         list: vector<String>,
     }
@@ -164,17 +150,16 @@ module dev::QiaraPerpsV88 {
         caller == ADMIN || caller == dao_address
     }
 
-
 /// === INIT ===
     fun init_module(admin: &signer) {
         if (!exists<Markets>(@dev)) { move_to(admin, Markets { list: vector::empty<String>() }); };
         if (!exists<AssetBook>(@dev)) { move_to(admin, AssetBook { book: map::new<String, Asset>() }); };
         if (!exists<UserBook>(@dev)) { move_to(admin, UserBook { book: table::new<String, Map<String, Position>>() }); };
         if (!exists<Permissions>(@dev)) {
-            move_to(admin, Permissions { 
+            move_to(admin, Permissions {
                 ranks: Ranks::give_access(admin),
                 gas: Gas::give_access(admin),
-                margin: Margin::give_access(admin), 
+                margin: Margin::give_access(admin),
                 market: Market::give_access(admin),
                 metadata: TokensMetadata::give_access(admin),
                 token_vaults: TokenVaults::give_access(admin),
@@ -183,32 +168,34 @@ module dev::QiaraPerpsV88 {
         };
 
         let initial_markets = vector[
-            utf8(b"Bitcoin"), utf8(b"Ethereum"), utf8(b"Sui"), utf8(b"Monad"), 
+            utf8(b"Bitcoin"), utf8(b"Ethereum"), utf8(b"Sui"), utf8(b"Monad"),
             utf8(b"Virtuals"), utf8(b"Aptos"), utf8(b"Deepbook"), utf8(b"Solana")
         ];
-        
+
         let i = 0;
-        while (i < vector::length(&initial_markets)) {
+        let len = vector::length(&initial_markets);
+        while (i < len) {
             create_market(admin, *vector::borrow(&initial_markets, i));
             i = i + 1;
         };
     }
 
 /// === CAPABILITY FUNCTIONS ===
-    public entry fun execute_order(signer: &signer, shared: String, id: u64) acquires UserBook, AssetBook, Permissions {
+    public entry fun execute_order(signer: &signer, _shared: String, id: u64) acquires UserBook, AssetBook, Permissions {
+        let (shared, user, asset, size, desired_price, isLong, leverage, reserve_chain, reserve_provider, reserve_token) = Orders::get_limit_order_deconstructed(id);
         Shared::assert_is_sub_owner(shared, bcs::to_bytes(&signer::address_of(signer)));
         assert!(capabilities::assert_wallet_capability(shared, utf8(b"QiaraPerps"), utf8(b"ORDER_EXECUTION")), ERROR_NOT_AUTHORIZED_FOR_ORDER_EXECUTION);
-        let (shared,user,asset,size,desired_price,isLong,leverage,reserve_chain,reserve_provider,reserve_token) = Orders::get_limit_order_deconstructed(id);
+
         Ranks::add_experience(shared, experience_for_action(), Ranks::give_permission(&borrow_global<Permissions>(@dev).ranks));
         let price = TokensMetadata::get_coin_metadata_price(&TokensMetadata::get_coin_metadata_by_symbol(copy asset));
-        
-        if(isLong) {
+
+        if (isLong) {
             assert!((price as u128) <= desired_price, ERROR_PRICE_NOT_SETTLED);
         } else {
-            assert!((price  as u128) >= desired_price, ERROR_PRICE_NOT_SETTLED);
+            assert!((price as u128) >= desired_price, ERROR_PRICE_NOT_SETTLED);
         };
 
-        execute_trade(user, shared, asset, (size as u256), (leverage as u64), isLong, reserve_chain, reserve_provider, reserve_token);
+        execute_trade(@0x0, user, shared, asset, (size as u256), (leverage as u64), isLong, reserve_chain, reserve_provider, reserve_token);
     }
 
 /// === ENTRY FUNCTIONS ===
@@ -217,21 +204,16 @@ module dev::QiaraPerpsV88 {
         TokensTypes::ensure_valid_token_nick_name(name);
 
         let asset_book = borrow_global_mut<AssetBook>(@dev);
-        let initial_price = TokensMetadata::get_coin_metadata_price(&TokensMetadata::get_coin_metadata_by_symbol(name));
-
         if (!map::contains_key(&asset_book.book, &name)) {
-            map::upsert(&mut asset_book.book, name, Asset { 
+            map::upsert(&mut asset_book.book, name, Asset {
                 asset: name,
-                ema_price: (initial_price as u256),
-                shorts: 0, longs: 0,
-                long_interest_index: 1000000000000,
-                short_interest_index: 1000000000000,
-                long_funding_index: 0, short_funding_index: 0,
+                shorts: 0,
+                longs: 0,
+                long_funding_index: 0,
+                short_funding_index: 0,
                 leverage: 0,
                 funding: Funding { rate: 0, previous_rate: 0, is_positive: true },
-                last_trade: timestamp::now_seconds(),
-                avg_long_entry: 0, avg_short_entry: 0,
-                last_ema_update: timestamp::now_seconds(),
+                last_funding_update: timestamp::now_seconds(),
             });
         };
 
@@ -240,349 +222,312 @@ module dev::QiaraPerpsV88 {
             vector::push_back(&mut markets.list, name);
         };
     }
-    public entry fun accrue_interest(user: vector<u8>, shared: String, asset: String) acquires UserBook, AssetBook {
-        accrue_interest_internal(user, shared, asset);
-    }
+
     public entry fun trade(signer: &signer, user: vector<u8>, shared: String, asset: String, size: u256, leverage: u64, isLong: bool, reserve_chain: String, reserve_provider: String, reserve_token: String) acquires UserBook, AssetBook, Permissions {
         assert!(bcs::to_bytes(&signer::address_of(signer)) == user, ERROR_SENDER_DOESNT_MATCH_SIGNER);
-        execute_trade(user, shared, asset, size, leverage, isLong, reserve_chain, reserve_provider, reserve_token);
+        execute_trade(@0x0, user, shared, asset, size, leverage, isLong, reserve_chain, reserve_provider, reserve_token);
     }
 
-    public entry fun change_reserve(signer: &signer, user: vector<u8>, shared: String, asset: String, new_reserve_chain: String, new_reserve_provider: String, new_reserve_token: String) acquires UserBook, AssetBook {
-        ChainTypes::ensure_valid_chain_name(new_reserve_chain);
-        TokensTypes::ensure_valid_token_nick_name(new_reserve_token);
-        
-        Shared::assert_is_sub_owner(copy shared, copy user);
-
-        // IMPORTANT: We must accrue interest BEFORE changing the reserve.
-        // This ensures the debt is snapshotted using the OLD reserve's borrow rate.
-        accrue_interest_internal(copy user, copy shared, copy asset);
-
-        // Now update the position with the new reserve info
-        let user_book = borrow_global_mut<UserBook>(@dev);
-        let position = find_position(copy shared, copy asset, user_book);
-        
-        // Ensure there is actually an active position to change
-        assert!(position.size > 0, ERROR_ZERO_SIZE); 
-
-        position.reserve_chain = copy new_reserve_chain;
-        position.reserve_provider = copy new_reserve_provider;
-        position.reserve_token = copy new_reserve_token;
-
-        // Emit an event to index the change off-chain
-        let data = vector[
-            Event::create_data_struct(utf8(b"user"), utf8(b"vector<u8>"), copy user),
-            Event::create_data_struct(utf8(b"shared"), utf8(b"string"), bcs::to_bytes(&shared)),
-            Event::create_data_struct(utf8(b"asset"), utf8(b"string"), bcs::to_bytes(&asset)),
-            Event::create_data_struct(utf8(b"new_reserve_chain"), utf8(b"string"), bcs::to_bytes(&new_reserve_chain)),
-            Event::create_data_struct(utf8(b"new_reserve_provider"), utf8(b"string"), bcs::to_bytes(&new_reserve_provider)),
-            Event::create_data_struct(utf8(b"new_reserve_token"), utf8(b"string"), bcs::to_bytes(&new_reserve_token)),
-        ];
-        Event::emit_perps_event(utf8(b"Reserve Changed"), data);
+    public entry fun change_reserve(_signer: &signer, user: vector<u8>, shared: String, asset: String, new_reserve_chain: String, new_reserve_provider: String, new_reserve_token: String) acquires UserBook {
+        change_reserve_internal(user, shared, asset, new_reserve_chain, new_reserve_provider, new_reserve_token);
     }
 
-
-/// === PERMISSIONELESS INTERFACE ===
-
-    public fun p_accrue_interest(validator: &signer, user: vector<u8>, shared: String, asset: String, perm: Permission) acquires UserBook, AssetBook {
-        accrue_interest_internal(user, shared, asset);
-    
-        let data = vector[
-            Event::create_data_struct(utf8(b"consensus_type"), utf8(b"string"), bcs::to_bytes(&utf8(b"main"))),
-            Event::create_data_struct(utf8(b"validator"), utf8(b"vector<u8>"), bcs::to_bytes(&signer::address_of(validator))),
-            Event::create_data_struct(utf8(b"sender"), utf8(b"address"), bcs::to_bytes(&user)),
-            Event::create_data_struct(utf8(b"shared_storage"), utf8(b"string"), bcs::to_bytes(&shared)),
-            Event::create_data_struct(utf8(b"asset"), utf8(b"string"), bcs::to_bytes(&asset)),
-        ];
-        Event::emit_perps_event(utf8(b"Interest Accrued"), data);
-
-    }
-    public fun p_trade(validator: &signer, user: vector<u8>, shared: String, asset: String, size: u256, leverage: u64, isLong: bool, reserve_chain: String, reserve_provider: String, reserve_token: String, perm: Permission) acquires UserBook, AssetBook, Permissions {
-        execute_trade(user, shared, asset, size, leverage, isLong, reserve_chain, reserve_provider, reserve_token);
+/// === PERMISSIONLESS INTERFACE ===
+    public fun p_trade(validator: &signer, user: vector<u8>, shared: String, asset: String, size: u256, leverage: u64, isLong: bool, reserve_chain: String, reserve_provider: String, reserve_token: String, _perm: Permission) acquires UserBook, AssetBook, Permissions {
+        execute_trade(signer::address_of(validator), user, shared, asset, size, leverage, isLong, reserve_chain, reserve_provider, reserve_token);
     }
 
-    public  fun p_change_reserve(validator: &signer, user: vector<u8>, shared: String, asset: String, new_reserve_chain: String, new_reserve_provider: String, new_reserve_token: String, perm: Permission) acquires UserBook, AssetBook {
-        ChainTypes::ensure_valid_chain_name(new_reserve_chain);
-        TokensTypes::ensure_valid_token_nick_name(new_reserve_token);
-        
-        Shared::assert_is_sub_owner(copy shared, copy user);
-
-        // IMPORTANT: We must accrue interest BEFORE changing the reserve.
-        // This ensures the debt is snapshotted using the OLD reserve's borrow rate.
-        accrue_interest_internal(copy user, copy shared, copy asset);
-
-        // Now update the position with the new reserve info
-        let user_book = borrow_global_mut<UserBook>(@dev);
-        let position = find_position(copy shared, copy asset, user_book);
-        
-        // Ensure there is actually an active position to change
-        assert!(position.size > 0, ERROR_ZERO_SIZE); 
-
-        position.reserve_chain = copy new_reserve_chain;
-        position.reserve_provider = copy new_reserve_provider;
-        position.reserve_token = copy new_reserve_token;
-
-        // Emit an event to index the change off-chain
-        let data = vector[
-            Event::create_data_struct(utf8(b"user"), utf8(b"vector<u8>"), copy user),
-            Event::create_data_struct(utf8(b"shared"), utf8(b"string"), bcs::to_bytes(&shared)),
-            Event::create_data_struct(utf8(b"asset"), utf8(b"string"), bcs::to_bytes(&asset)),
-            Event::create_data_struct(utf8(b"new_reserve_chain"), utf8(b"string"), bcs::to_bytes(&new_reserve_chain)),
-            Event::create_data_struct(utf8(b"new_reserve_provider"), utf8(b"string"), bcs::to_bytes(&new_reserve_provider)),
-            Event::create_data_struct(utf8(b"new_reserve_token"), utf8(b"string"), bcs::to_bytes(&new_reserve_token)),
-        ];
-        Event::emit_perps_event(utf8(b"Reserve Changed"), data);
+    public fun p_change_reserve(_validator: &signer, user: vector<u8>, shared: String, asset: String, new_reserve_chain: String, new_reserve_provider: String, new_reserve_token: String, _perm: Permission) acquires UserBook {
+        change_reserve_internal(user, shared, asset, new_reserve_chain, new_reserve_provider, new_reserve_token);
     }
 
-   
 // === HELPER FUNCTIONS ===
+    fun change_reserve_internal(user: vector<u8>, shared: String, asset: String, new_reserve_chain: String, new_reserve_provider: String, new_reserve_token: String) acquires UserBook {
+        ChainTypes::ensure_valid_chain_name(new_reserve_chain);
+        TokensTypes::ensure_valid_token_nick_name(new_reserve_token);
+        Shared::assert_is_sub_owner(copy shared, copy user);
 
-    fun execute_trade( user: vector<u8>, shared: String, asset: String, size: u256, leverage: u64, isLong: bool, reserve_chain: String, reserve_provider: String, reserve_token: String) acquires UserBook, AssetBook, Permissions {
+        let user_book = borrow_global_mut<UserBook>(@dev);
+        let position = find_position(copy shared, copy asset, user_book);
+        assert!(position.size > 0, ERROR_ZERO_SIZE);
+
+        position.reserve_chain = copy new_reserve_chain;
+        position.reserve_provider = copy new_reserve_provider;
+        position.reserve_token = copy new_reserve_token;
+
+        let data = vector[
+            Event::create_data_struct(utf8(b"user"), utf8(b"vector<u8>"), user),
+            Event::create_data_struct(utf8(b"shared"), utf8(b"string"), bcs::to_bytes(&shared)),
+            Event::create_data_struct(utf8(b"asset"), utf8(b"string"), bcs::to_bytes(&asset)),
+            Event::create_data_struct(utf8(b"new_reserve_chain"), utf8(b"string"), bcs::to_bytes(&new_reserve_chain)),
+            Event::create_data_struct(utf8(b"new_reserve_provider"), utf8(b"string"), bcs::to_bytes(&new_reserve_provider)),
+            Event::create_data_struct(utf8(b"new_reserve_token"), utf8(b"string"), bcs::to_bytes(&new_reserve_token)),
+        ];
+        Event::emit_perps_event(utf8(b"Reserve Changed"), data);
+    }
+
+    fun execute_trade(validator: address, user: vector<u8>, shared: String, asset: String, size: u256, leverage: u64, isLong: bool, reserve_chain: String, reserve_provider: String, reserve_token: String) acquires UserBook, AssetBook, Permissions {
         ensure_safety(asset, size, reserve_chain, reserve_provider, reserve_token);
         Shared::assert_is_sub_owner(shared, copy user);
         assert!(leverage >= 100, ERROR_LEVERAGE_TOO_LOW);
         assert!(size > 0, ERROR_ZERO_SIZE);
 
-        // Pre-accrue without active global borrows
-        let usd_amount =  TokensMetadata::getValue(asset, size);
-        let gas_rate = Gas::add_leverage(asset, leverage, usd_amount, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
+        let price = (TokensMetadata::get_coin_metadata_price(&TokensMetadata::get_coin_metadata_by_symbol(copy asset)) as u256);
+        let usd_amount = TokensMetadata::getValue(asset, size);
 
-        accrue_interest_internal(copy user, copy shared, copy asset);
+        let perms = borrow_global<Permissions>(@dev);
+        Gas::add_leverage(asset, leverage, usd_amount, Gas::give_permission(&perms.gas));
 
-        let market = get_market(asset);
-        let (_, impact_fee) = TokensMetadata::impact(asset, size, market.shorts + market.longs, isLong, TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).metadata));
-     
-        handle_gas_fee(shared, user, asset);
+        let asset_book = borrow_global_mut<AssetBook>(@dev);
+        let asset_ref = map::borrow_mut(&mut asset_book.book, &asset);
+        let total_oi = asset_ref.shorts + asset_ref.longs;
+        update_funding(asset_ref, timestamp::now_seconds());
 
-        let price = TokensMetadata::get_coin_metadata_price(&TokensMetadata::get_coin_metadata_by_symbol(copy asset));
+        TokensMetadata::impact(asset, size, total_oi, isLong, TokensMetadata::give_permission(&perms.metadata));
+        handle_gas_fee(perms, shared, user, asset);
 
-        // Borrows hold strictly scoped
         let user_book = borrow_global_mut<UserBook>(@dev);
         let position = find_position(copy shared, copy asset, user_book);
-        let asset_book = borrow_global_mut<AssetBook>(@dev);
-        
-        let (size_diff_usd, is_profit) = calculate_position(@0x0, copy asset,  user, copy shared, asset_book, position, size, leverage, isLong, (price as u128), user, reserve_chain, reserve_provider, reserve_token);
-        
-        handle_pnl(asset, size_diff_usd, is_profit, user, shared);
+
+        let (size_diff_usd, is_profit, closed_size, close_entry_price) = calculate_position(
+            validator, copy asset, user, copy shared, asset_ref, position, size, leverage, isLong, price, reserve_chain, reserve_provider, reserve_token
+        );
+
+        if (closed_size > 0) {
+            let min_ratio = (Gas::get_minimum_perp_reserve_ratio() as u256);
+            let ratio = if (is_profit && size_diff_usd > 0) {
+                let r = (size_diff_usd * 1_000_000) / (closed_size * close_entry_price);
+                if (r < min_ratio) { min_ratio } else { r }
+            } else {
+                min_ratio
+            };
+            Gas::change_reserve_ratio(asset, ratio, closed_size, Gas::give_permission(&perms.gas));
+        };
+
+        handle_pnl(perms, size_diff_usd, is_profit, user, shared);
     }
 
-    fun handle_gas_fee(shared: String, user: vector<u8>, token: String): u256 acquires Permissions{
+    fun handle_gas_fee(perms: &Permissions, shared: String, user: vector<u8>, token: String): u256 {
         let (total_user_usd, _, _, _, _, _, _, _, _, _) = Margin::get_user_total_usd(shared);
-        let (user_gas_index, user_last_time_interacted) = Shared::extract_raw_gas_relations(Shared::return_shared_ownership_new(shared));
+        let (user_gas_index, _) = Shared::extract_raw_gas_relations(Shared::return_shared_ownership_new(shared));
         let (gas_fee, gas_index) = Gas::calculate_gas_fee_from_index(user_gas_index, total_user_usd);
 
-        Shared::update_gas_index(shared, gas_index, Shared::give_permission(&borrow_global<Permissions>(@dev).shared));
-        Margin::remove_credit(shared, user, gas_fee, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
-        TokenVaults::fast_add_accumulated_rewards(token, gas_fee, TokenVaults::give_permission(&borrow_global<Permissions>(@dev).token_vaults));
-        return gas_fee
+        Shared::update_gas_index(shared, gas_index, Shared::give_permission(&perms.shared));
+        Margin::remove_credit(shared, user, gas_fee, Margin::give_permission(&perms.margin));
+        TokenVaults::fast_add_accumulated_rewards(token, gas_fee, TokenVaults::give_permission(&perms.token_vaults));
+        gas_fee
     }
 
-    fun calculate_position(validator: address, assetName: String, user: vector<u8>, shared: String, asset_book: &mut AssetBook, position: &mut Position, added_size: u256, leverage: u64, isLong: bool, oracle_price: u128, _user: vector<u8>, reserve_chain: String, reserve_provider: String, reserve_token: String): (u256, bool) {
-        let asset = map::borrow_mut(&mut asset_book.book, &assetName);
-        let curr_size: u256 = (position.size as u256);
-        let add_size: u256 = added_size;
-        let lev: u256 = (leverage as u256);
-        let price: u256 = (oracle_price as u256);
-        let current_interest_index = if (isLong) { asset.long_interest_index } else { asset.short_interest_index };
-        
-        // Convert the bool to the u8 type (1 = long, 2 = short) for the helper functions
+    fun calculate_position(
+        validator: address,
+        assetName: String,
+        user: vector<u8>,
+        shared: String,
+        asset: &mut Asset,
+        position: &mut Position,
+        added_size: u256,
+        leverage: u64,
+        isLong: bool,
+        price: u256,
+        reserve_chain: String,
+        reserve_provider: String,
+        reserve_token: String
+    ): (u256, bool, u256, u256) {
+        let now = timestamp::now_seconds();
         let perp_type: u8 = if (isLong) { 1 } else { 2 };
-        
+
         // Case 1: Open New
         if (position.size == 0) {
             position.size = (added_size as u128);
             position.leverage = (leverage as u32);
             position.isLong = isLong;
             position.entry_price = (price as u128);
-            position.interest_index = (current_interest_index as u256);
-            position.last_update = timestamp::now_seconds();
-            position.accrued_interest = 0;
-            
-            // Save newly supplied reserves info
+            position.last_update = now;
+            position.long_funding_index = asset.long_funding_index;
+            position.short_funding_index = asset.short_funding_index;
+            position.accrued_funding = 0;
+            position.accrued_funding_is_profit = true;
             position.reserve_chain = copy reserve_chain;
             position.reserve_provider = copy reserve_provider;
             position.reserve_token = copy reserve_token;
 
-            update_asset_leverage(asset, add_size, leverage, perp_type, true);
-            emit_position_event(validator,user, shared, perp_type, added_size, leverage, assetName, price, utf8(b"Open Position"), reserve_chain, reserve_provider, reserve_token, isLong);
-            return (0, true);
+            update_asset_leverage(asset, added_size, leverage, perp_type, true);
+            emit_position_event(validator, user, shared, perp_type, added_size, leverage, assetName, price, utf8(b"Open Position"), reserve_chain, reserve_provider, reserve_token, isLong);
+            return (0, true, 0, 0)
         };
 
-        let curr_lev: u256 = (position.leverage as u256);
-        let curr_price: u256 = (position.entry_price as u256);
-        let weighted_curr_lev = curr_size * curr_lev;
-        let weighted_curr_price = curr_size * curr_price;
+        let curr_size = (position.size as u256);
+        let curr_lev = (position.leverage as u256);
+        let curr_price = (position.entry_price as u256);
 
         // Case 2: Increase Size
         if (position.isLong == isLong) {
-            let weighted_new_lev = add_size * lev;
-            let weighted_new_price = add_size * price;
-            let new_size = curr_size + add_size;
+            let (f_amt, f_pos) = calculate_funding_pnl(
+                position.isLong, curr_size * curr_price,
+                position.long_funding_index, position.short_funding_index,
+                asset.long_funding_index, asset.short_funding_index
+            );
+            let (new_acc_f, new_acc_f_pos) = combine_signed(position.accrued_funding, position.accrued_funding_is_profit, f_amt, f_pos);
 
-            let (paid_interest, _) = settle_interest(position, 0, true, curr_size, curr_size);
-
+            let new_size = curr_size + added_size;
             position.size = (new_size as u128);
-            position.leverage = ((weighted_curr_lev + weighted_new_lev) / new_size as u32);
-            position.entry_price = ((weighted_curr_price + weighted_new_price) / new_size as u128);
-            position.interest_index = (current_interest_index as u256);
-            position.last_update = timestamp::now_seconds();
-
-            // Update to latest reserve info
+            position.leverage = ((curr_size * curr_lev + added_size * (leverage as u256)) / new_size as u32);
+            position.entry_price = ((curr_size * curr_price + added_size * price) / new_size as u128);
+            position.last_update = now;
+            position.long_funding_index = asset.long_funding_index;
+            position.short_funding_index = asset.short_funding_index;
+            position.accrued_funding = new_acc_f;
+            position.accrued_funding_is_profit = new_acc_f_pos;
             position.reserve_chain = copy reserve_chain;
             position.reserve_provider = copy reserve_provider;
             position.reserve_token = copy reserve_token;
 
-            update_asset_leverage(asset, add_size, leverage, perp_type, true);
-            emit_position_event(validator, user,shared, perp_type, added_size, leverage, assetName, price, utf8(b"Add Size"), reserve_chain, reserve_provider, reserve_token, isLong);
-            
-            return (paid_interest, false);
+            update_asset_leverage(asset, added_size, leverage, perp_type, true);
+            emit_position_event(validator, user, shared, perp_type, added_size, leverage, assetName, price, utf8(b"Add Size"), reserve_chain, reserve_provider, reserve_token, isLong);
+            return (0, true, 0, 0)
         };
 
-        // Helper to grab the OLD direction for removing size
-        let old_perp_type = if (position.isLong) { 1 } else { 2 };
+        let old_perp_type: u8 = if (position.isLong) { 1 } else { 2 };
 
         // Case 3: Flip / Fully Close
-        if (add_size >= curr_size) {
+        if (added_size >= curr_size) {
             let (pnl, is_profit) = calculate_pnl(position.isLong, curr_price, price, curr_size);
-            let (final_pnl, final_is_profit) = settle_interest(position, pnl, is_profit, curr_size, curr_size);
+            let (f_amt, f_pos) = calculate_funding_pnl(
+                position.isLong, curr_size * curr_price,
+                position.long_funding_index, position.short_funding_index,
+                asset.long_funding_index, asset.short_funding_index
+            );
+            let (p1, p1_pos) = combine_signed(pnl, is_profit, f_amt, f_pos);
+            let (final_pnl, final_is_profit) = combine_signed(p1, p1_pos, position.accrued_funding, position.accrued_funding_is_profit);
 
-            // Remove the old position exposure
-            update_asset_leverage(asset, curr_size, leverage, old_perp_type, false);
-            
-            let remaining_size = add_size - curr_size;
+            update_asset_leverage(asset, curr_size, (position.leverage as u64), old_perp_type, false);
+
+            let remaining_size = added_size - curr_size;
             if (remaining_size > 0) {
                 position.size = (remaining_size as u128);
                 position.leverage = (leverage as u32);
                 position.isLong = isLong;
                 position.entry_price = (price as u128);
-                position.interest_index = (current_interest_index as u256);
-                position.last_update = timestamp::now_seconds();
-                position.accrued_interest = 0; 
-
-                // Start new flipped position with latest reserve info
+                position.last_update = now;
+                position.long_funding_index = asset.long_funding_index;
+                position.short_funding_index = asset.short_funding_index;
+                position.accrued_funding = 0;
+                position.accrued_funding_is_profit = true;
                 position.reserve_chain = copy reserve_chain;
                 position.reserve_provider = copy reserve_provider;
                 position.reserve_token = copy reserve_token;
-                
-                // Add the new flipped exposure
+
                 update_asset_leverage(asset, remaining_size, leverage, perp_type, true);
                 emit_position_event(validator, user, shared, perp_type, added_size, leverage, assetName, price, utf8(b"Reduce & Flip Side"), reserve_chain, reserve_provider, reserve_token, isLong);
             } else {
                 position.size = 0;
                 position.leverage = 0;
                 position.entry_price = 0;
-                position.interest_index = 0;
-                position.accrued_interest = 0;
-
-                // Reset reserve fields to empty
+                position.long_funding_index = 0;
+                position.short_funding_index = 0;
+                position.accrued_funding = 0;
+                position.accrued_funding_is_profit = true;
                 position.reserve_chain = utf8(b"");
                 position.reserve_provider = utf8(b"");
                 position.reserve_token = utf8(b"");
 
-                emit_position_event(validator,user,  shared, perp_type, added_size, leverage, assetName, price, utf8(b"Close"), reserve_chain, reserve_provider, reserve_token, isLong);
+                emit_position_event(validator, user, shared, perp_type, added_size, leverage, assetName, price, utf8(b"Close"), reserve_chain, reserve_provider, reserve_token, isLong);
             };
 
-            return (final_pnl, final_is_profit)
+            return (final_pnl, final_is_profit, curr_size, curr_price)
+        };
+
+        // Case 4: Partial Close
+        let (pnl, is_profit) = calculate_pnl(position.isLong, curr_price, price, added_size);
+        let (f_amt, f_pos) = calculate_funding_pnl(
+            position.isLong, added_size * curr_price,
+            position.long_funding_index, position.short_funding_index,
+            asset.long_funding_index, asset.short_funding_index
+        );
+        let acc_portion = position.accrued_funding * added_size / curr_size;
+        position.accrued_funding = position.accrued_funding - acc_portion;
+
+        let (p1, p1_pos) = combine_signed(pnl, is_profit, f_amt, f_pos);
+        let (final_pnl, final_is_profit) = combine_signed(p1, p1_pos, acc_portion, position.accrued_funding_is_profit);
+
+        position.size = ((curr_size - added_size) as u128);
+        position.last_update = now;
+
+        update_asset_leverage(asset, added_size, (position.leverage as u64), old_perp_type, false);
+        emit_position_event(validator, user, shared, perp_type, added_size, leverage, assetName, price, utf8(b"Partial Close"), reserve_chain, reserve_provider, reserve_token, isLong);
+
+        (final_pnl, final_is_profit, added_size, curr_price)
+    }
+
+    fun update_funding(asset: &mut Asset, now: u64) {
+        let dt = now - asset.last_funding_update;
+        if (dt == 0) return;
+        asset.last_funding_update = now;
+
+        let total_oi = asset.longs + asset.shorts;
+        if (total_oi == 0) {
+            asset.funding.previous_rate = asset.funding.rate;
+            asset.funding.rate = 0;
+            return
+        };
+
+        let is_positive = asset.longs >= asset.shorts;
+        let imbalance = if (is_positive) { asset.longs - asset.shorts } else { asset.shorts - asset.longs };
+        let rate = ((imbalance * MAX_FUNDING_APR) / total_oi as u128);
+
+        asset.funding.previous_rate = asset.funding.rate;
+        asset.funding.rate = rate;
+        asset.funding.is_positive = is_positive;
+
+        let delta = (rate * (dt as u128)) / YEAR_SECONDS;
+        if (is_positive) {
+            asset.long_funding_index = asset.long_funding_index + delta;
         } else {
-            // Case 4: Partial Close
-            let (pnl, is_profit) = calculate_pnl(position.isLong, curr_price, price, add_size);
-            let (final_pnl, final_is_profit) = settle_interest(position, pnl, is_profit, add_size, curr_size);
-
-            position.size = ((curr_size - add_size) as u128);
-            position.last_update = timestamp::now_seconds();
-
-            // Note: intentionally leaving reserve details untouched here to keep the active margin state.
-
-            // Remove only the closed portion from exposure
-            update_asset_leverage(asset, add_size, leverage, old_perp_type, false);
-            emit_position_event(validator, user, shared, perp_type, added_size, leverage, assetName, price, utf8(b"Partial Close"), reserve_chain, reserve_provider, reserve_token, isLong);
-            
-            return (final_pnl, final_is_profit)
-        }
+            asset.short_funding_index = asset.short_funding_index + delta;
+        };
     }
 
-    fun settle_interest(position: &mut Position, pnl: u256, is_profit: bool, closed_size: u256, curr_size: u256): (u256, bool) {
-        if (position.accrued_interest == 0 || curr_size == 0 || closed_size == 0) return (pnl, is_profit);
+    fun calculate_funding_pnl(
+        is_long: bool,
+        notional: u256,
+        pos_long_idx: u128,
+        pos_short_idx: u128,
+        asset_long_idx: u128,
+        asset_short_idx: u128
+    ): (u256, bool) {
+        let long_diff = if (asset_long_idx > pos_long_idx) { ((asset_long_idx - pos_long_idx) as u256) } else { 0 };
+        let short_diff = if (asset_short_idx > pos_short_idx) { ((asset_short_idx - pos_short_idx) as u256) } else { 0 };
+        let scale = (FUNDING_SCALE as u256);
 
-        let paid_interest = position.accrued_interest * closed_size / curr_size;
-        position.accrued_interest = position.accrued_interest - paid_interest;
-
-        if (is_profit) {
-            if (pnl >= paid_interest) { (pnl - paid_interest, true) } else { (paid_interest - pnl, false) }
+        let (earned, paid) = if (is_long) {
+            ((notional * short_diff) / scale, (notional * long_diff) / scale)
         } else {
-            (pnl + paid_interest, false)
+            ((notional * long_diff) / scale, (notional * short_diff) / scale)
+        };
+
+        if (earned >= paid) { (earned - paid, true) } else { (paid - earned, false) }
+    }
+
+    fun combine_signed(a: u256, a_pos: bool, b: u256, b_pos: bool): (u256, bool) {
+        if (a_pos == b_pos) {
+            (a + b, a_pos)
+        } else if (a >= b) {
+            (a - b, a_pos)
+        } else {
+            (b - a, b_pos)
         }
-    }
-
-    fun calculate_user_interest(asset: &Asset, position: &Position, _current_price: u256, current_time: u64): (u128, u256) {
-        if (position.size == 0) return (0, 0);
-        let time_delta = (current_time - position.last_update) as u128;
-        if (time_delta == 0) return (0, 0);
-        
-        let ema_price = asset.ema_price;
-        let entry = (position.entry_price as u256);
-        if (entry == 0) return (0, ema_price);
-
-        let is_profitable = if (position.isLong) { ema_price >= entry } else { entry >= ema_price };
-        let drawdown_percent = if (!is_profitable) {
-            if (position.isLong) {
-                if (entry > ema_price) { ((entry - ema_price) * 10000 / entry) as u128 } else { 0 }
-            } else {
-                if (ema_price > entry) { ((ema_price - entry) * 10000 / entry) as u128 } else { 0 }
-            }
-        } else { 0 };
-        
-        // Fetch dynamic borrow rate from Liquidity module
-        let (_, _, _, final_borrow_rate) = Liquidity::return_raw_data_vault(position.reserve_token, position.reserve_chain, position.reserve_provider);
-
-        // Convert the 1_000_000 scale to the 1_000_000_000_000 (1e12) scale
-        let base_rate: u128 = (final_borrow_rate as u128) * 1000000; 
-        
-        let x = drawdown_percent;
-        let exp_multiplier = (10000 + x + (x * x / 20000) + (x * x * x / 600000000));
-        let annual_rate = base_rate * exp_multiplier / 10000;
-        
-        let position_value = (position.size as u128) * (position.entry_price as u128);
-        let year_seconds: u128 = 365 * 24 * 3600;
-        let interest = position_value * annual_rate * time_delta / (year_seconds * 1000000000000);
-        
-        let current_index = if (position.isLong) { asset.long_interest_index } else { asset.short_interest_index };
-        let index_interest = if (position.interest_index > 0) {
-            let cur_idx_u128 = current_index as u128;
-            let pos_idx_u128 = position.interest_index as u128;
-            
-            // Manual saturating subtraction (Move has no native saturating_sub)
-            let index_diff = if (cur_idx_u128 > pos_idx_u128) { cur_idx_u128 - pos_idx_u128 } else { 0 };
-            position_value * index_diff / 1000000000000
-        } else { 0 };
-        
-        (interest + index_interest, ema_price)
-    }
-
-    fun update_ema(asset: &mut Asset, spot_price: u256) {
-        let now = timestamp::now_seconds();
-        let time_passed = now - asset.last_ema_update;
-        if (time_passed < 60) return;
-        
-        let periods = time_passed / 60;
-        let computed_alpha = 1000 * periods; 
-        let alpha = if (computed_alpha > 10000) 10000 else computed_alpha;
-        let denominator = 10000;
-        
-        asset.ema_price = ((alpha as u256) * spot_price + ((denominator - alpha) as u256) * asset.ema_price) / (denominator as u256);
-        asset.last_ema_update = now - (time_passed % 60); // Prevents time tracking drift
     }
 
     fun update_asset_leverage(asset: &mut Asset, size_delta: u256, leverage: u64, perp_type: u8, is_increase: bool) {
         let is_long = perp_type == 1;
         if (is_increase) {
-            if (is_long) { asset.longs = asset.longs + size_delta; } 
+            if (is_long) { asset.longs = asset.longs + size_delta; }
             else { asset.shorts = asset.shorts + size_delta; };
         } else {
-            if (is_long) { 
-                asset.longs = if (asset.longs > size_delta) asset.longs - size_delta else 0; 
-            } else { 
-                asset.shorts = if (asset.shorts > size_delta) asset.shorts - size_delta else 0; 
+            if (is_long) {
+                asset.longs = if (asset.longs > size_delta) asset.longs - size_delta else 0;
+            } else {
+                asset.shorts = if (asset.shorts > size_delta) asset.shorts - size_delta else 0;
             };
         };
         if (leverage > 0) asset.leverage = (leverage as u32);
@@ -591,12 +536,12 @@ module dev::QiaraPerpsV88 {
     fun find_position(shared: String, name: String, user_book: &mut UserBook): &mut Position {
         if (!table::contains(&user_book.book, shared)) table::add(&mut user_book.book, copy shared, map::new<String, Position>());
         let user_map = table::borrow_mut(&mut user_book.book, shared);
-        
+
         if (!map::contains_key(user_map, &name)) {
             map::upsert(user_map, copy name, Position {
                 size: 0, entry_price: 0, isLong: false, leverage: 0, last_update: 0,
-                interest_index: 0, reserve_chain: utf8(b""), reserve_provider: utf8(b""),
-                reserve_token: utf8(b""), accrued_interest: 0,
+                long_funding_index: 0, short_funding_index: 0, accrued_funding: 0, accrued_funding_is_profit: true,
+                reserve_chain: utf8(b""), reserve_provider: utf8(b""), reserve_token: utf8(b""),
             });
         };
         map::borrow_mut(user_map, &name)
@@ -610,7 +555,7 @@ module dev::QiaraPerpsV88 {
         }
     }
 
-    fun emit_position_event(validator: address, user:vector<u8>, shared: String, type: u8, size: u256, leverage: u64, assetName: String, price: u256, event_name: String, reserve_chain: String, reserve_provider: String, reserve_token: String, is_long: bool) {
+    fun emit_position_event(validator: address, user: vector<u8>, shared: String, type: u8, size: u256, leverage: u64, assetName: String, price: u256, event_name: String, reserve_chain: String, reserve_provider: String, reserve_token: String, is_long: bool) {
         let data = vector[
             Event::create_data_struct(utf8(b"validator"), utf8(b"string"), bcs::to_bytes(&validator)),
             Event::create_data_struct(utf8(b"user"), utf8(b"string"), bcs::to_bytes(&user)),
@@ -618,7 +563,7 @@ module dev::QiaraPerpsV88 {
             Event::create_data_struct(utf8(b"type"), utf8(b"string"), bcs::to_bytes(&type)),
             Event::create_data_struct(utf8(b"size"), utf8(b"u256"), bcs::to_bytes(&size)),
             Event::create_data_struct(utf8(b"leverage"), utf8(b"u64"), bcs::to_bytes(&leverage)),
-            Event::create_data_struct(utf8(b"used_margin"), utf8(b"u64"), bcs::to_bytes(&(((size*price) / (leverage as u256)) * 100))),
+            Event::create_data_struct(utf8(b"used_margin"), utf8(b"u64"), bcs::to_bytes(&((size * price * 100) / (leverage as u256)))),
             Event::create_data_struct(utf8(b"asset"), utf8(b"string"), bcs::to_bytes(&assetName)),
             Event::create_data_struct(utf8(b"entry_price"), utf8(b"u256"), bcs::to_bytes(&price)),
             Event::create_data_struct(utf8(b"fee"), utf8(b"u256"), bcs::to_bytes(&0)),
@@ -630,79 +575,56 @@ module dev::QiaraPerpsV88 {
         Event::emit_perps_event(event_name, data);
     }
 
-    fun accrue_interest_internal(user: vector<u8>, shared: String, asset: String) acquires UserBook, AssetBook {
-        let user_book = borrow_global_mut<UserBook>(@dev);
-        let position = find_position(shared, copy asset, user_book);
-        if (position.size == 0) return;
-        
-        let price = TokensMetadata::get_coin_metadata_price(&TokensMetadata::get_coin_metadata_by_symbol(copy asset));
-        let asset_book = borrow_global_mut<AssetBook>(@dev);
-        let asset_ref = map::borrow_mut(&mut asset_book.book, &asset);
-        
-        update_ema(asset_ref, (price as u256));
-        
-        let current_time = timestamp::now_seconds();
-        let (interest, _) = calculate_user_interest(asset_ref, position, (price as u256), current_time);
-        
-        position.accrued_interest = position.accrued_interest + (interest as u256);
-        let current_index = if (position.isLong) { asset_ref.long_interest_index } else { asset_ref.short_interest_index };
-        position.interest_index = (current_index as u256);
-        position.last_update = current_time;
-        
-        let data = vector[
-            Event::create_data_struct(utf8(b"user"), utf8(b"vector<u8>"), bcs::to_bytes(&user)),
-            Event::create_data_struct(utf8(b"shared"), utf8(b"string"), bcs::to_bytes(&shared)),
-            Event::create_data_struct(utf8(b"asset"), utf8(b"string"), bcs::to_bytes(&asset)),
-            Event::create_data_struct(utf8(b"interest"), utf8(b"u256"), bcs::to_bytes(&(interest as u256))),
-        ];
-        Event::emit_perps_event(utf8(b"Interest Accrued"), data);
-    }
-
-    fun handle_pnl(_asset: String, pnl: u256, is_profit: bool, sub_owner: vector<u8>, shared: String) acquires Permissions {
-        if (pnl == 0) return; 
-        
-        let permissions = borrow_global<Permissions>(@dev);
+    fun handle_pnl(perms: &Permissions, pnl: u256, is_profit: bool, sub_owner: vector<u8>, shared: String) {
+        if (pnl == 0) return;
         if (is_profit) {
-            Margin::add_credit(shared, sub_owner, pnl, Margin::give_permission(&permissions.margin));
+            Margin::add_credit(shared, sub_owner, pnl, Margin::give_permission(&perms.margin));
         } else {
-            Margin::remove_credit(shared, sub_owner, pnl, Margin::give_permission(&permissions.margin));
+            Margin::remove_credit(shared, sub_owner, pnl, Margin::give_permission(&perms.margin));
         };
     }
 
-
 // === VIEW FUNCTIONS ===
-
     fun empty_view_position(asset: String, price: u128, denom: u128): ViewPosition {
         ViewPosition {
-            type_name: utf8(b""), last_update: 0, asset: asset, used_margin: 0, usd_size: 0, 
-            size: 0, entry_price: 0, price: (price as u256), isLong: false, leverage: 0, 
-            pnl: 0, is_profit: false, denom: (denom as u256), profit_fee: 0, accrued_interest: 0, reserve_chain: utf8(b""), reserve_provider: utf8(b""), reserve_token: utf8(b"")
+            type_name: utf8(b""), last_update: 0, asset, used_margin: 0, usd_size: 0,
+            size: 0, entry_price: 0, price: (price as u256), isLong: false, leverage: 0,
+            pnl: 0, is_profit: false, denom: (denom as u256), profit_fee: 0, accrued_interest: 0,
+            reserve_chain: utf8(b""), reserve_provider: utf8(b""), reserve_token: utf8(b"")
         }
     }
 
     fun build_view_position(asset: String, position: &Position, asset_ref: &Asset): ViewPosition {
-        let price = TokensMetadata::get_coin_metadata_price(&TokensMetadata::get_coin_metadata_by_symbol(copy asset));
-        let denom = TokensMetadata::get_coin_metadata_denom(&TokensMetadata::get_coin_metadata_by_symbol(copy asset));
-        
-        let (pnl, is_profit) = estimate_pnl(position, (price as u256));
-        let (pending_interest, _) = calculate_user_interest(asset_ref, position, (price as u256), timestamp::now_seconds());
-        
+        let meta = TokensMetadata::get_coin_metadata_by_symbol(copy asset);
+        let price = (TokensMetadata::get_coin_metadata_price(&meta) as u256);
+        let denom = (TokensMetadata::get_coin_metadata_denom(&meta) as u256);
+        let usd_size = (position.size as u256) * (position.entry_price as u256);
+
+        let (price_pnl, price_pos) = estimate_pnl(position, price);
+        let (f_amt, f_pos) = calculate_funding_pnl(
+            position.isLong, usd_size,
+            position.long_funding_index, position.short_funding_index,
+            asset_ref.long_funding_index, asset_ref.short_funding_index
+        );
+        let (p1, p1_pos) = combine_signed(price_pnl, price_pos, f_amt, f_pos);
+        let (pnl, is_profit) = combine_signed(p1, p1_pos, position.accrued_funding, position.accrued_funding_is_profit);
+
         ViewPosition {
             type_name: if (position.isLong) utf8(b"long") else utf8(b"short"),
             last_update: position.last_update,
-            asset: asset,
-            used_margin: if (position.leverage > 0) (((position.size as u256) * (position.entry_price as u256)) / (position.leverage as u256))*100 else 0,
-            usd_size: (position.size as u256) * (position.entry_price as u256),
+            asset,
+            used_margin: if (position.leverage > 0) (usd_size * 100) / (position.leverage as u256) else 0,
+            usd_size,
             size: position.size,
             entry_price: position.entry_price,
-            price: (price as u256),
+            price,
             isLong: position.isLong,
             leverage: position.leverage,
-            pnl: pnl,
-            is_profit: is_profit,
-            denom: (denom as u256),
+            pnl,
+            is_profit,
+            denom,
             profit_fee: 0,
-            accrued_interest: position.accrued_interest + (pending_interest as u256),
+            accrued_interest: 0,
             reserve_chain: position.reserve_chain,
             reserve_provider: position.reserve_provider,
             reserve_token: position.reserve_token,
@@ -710,34 +632,42 @@ module dev::QiaraPerpsV88 {
     }
 
     fun build_view_market(asset: String, asset_ref: &Asset): ViewAsset {
-        let price = TokensMetadata::get_coin_metadata_price(&TokensMetadata::get_coin_metadata_by_symbol(copy asset));
-        let denom = TokensMetadata::get_coin_metadata_denom(&TokensMetadata::get_coin_metadata_by_symbol(copy asset));
-        
-        ViewAsset { 
-            last_trade: asset_ref.last_trade, funding: asset_ref.funding, asset: asset_ref.asset, ema_price: asset_ref.ema_price,
-            shorts: asset_ref.shorts, longs: asset_ref.longs, 
-            long_interest_index: asset_ref.long_interest_index, short_interest_index: asset_ref.short_interest_index,
-            long_funding_index: asset_ref.long_funding_index, short_funding_index: asset_ref.short_funding_index,
-            oi: (asset_ref.shorts + asset_ref.longs) * (price as u256), leverage: asset_ref.leverage, utilization: 0, 
-            price: (price as u128), denom: (denom as u128),
+        let meta = TokensMetadata::get_coin_metadata_by_symbol(copy asset);
+        let price = TokensMetadata::get_coin_metadata_price(&meta);
+        let denom = TokensMetadata::get_coin_metadata_denom(&meta);
+
+        ViewAsset {
+            funding: asset_ref.funding,
+            asset: asset_ref.asset,
+            shorts: asset_ref.shorts,
+            longs: asset_ref.longs,
+            long_funding_index: asset_ref.long_funding_index,
+            short_funding_index: asset_ref.short_funding_index,
+            oi: (asset_ref.shorts + asset_ref.longs) * (price as u256),
+            leverage: asset_ref.leverage,
+            utilization: 0,
+            price: (price as u128),
+            denom: (denom as u128),
         }
     }
 
     #[view]
     public fun get_position(asset: String, shared: String): ViewPosition acquires UserBook, AssetBook {
-        let price = TokensMetadata::get_coin_metadata_price(&TokensMetadata::get_coin_metadata_by_symbol(copy asset));
-        let denom = TokensMetadata::get_coin_metadata_denom(&TokensMetadata::get_coin_metadata_by_symbol(copy asset));
         let user_book = borrow_global<UserBook>(@dev);
-        
-        if (!table::contains(&user_book.book, copy shared)) return empty_view_position(copy asset, (price as u128), (denom as u128));
+        if (!table::contains(&user_book.book, copy shared)) {
+            let meta = TokensMetadata::get_coin_metadata_by_symbol(copy asset);
+            return empty_view_position(asset, (TokensMetadata::get_coin_metadata_price(&meta) as u128), (TokensMetadata::get_coin_metadata_denom(&meta) as u128))
+        };
         let user_map = table::borrow(&user_book.book, shared);
-        if (!map::contains_key(user_map, &asset)) return empty_view_position(copy asset, (price as u128), (denom as u128));
+        if (!map::contains_key(user_map, &asset)) {
+            let meta = TokensMetadata::get_coin_metadata_by_symbol(copy asset);
+            return empty_view_position(asset, (TokensMetadata::get_coin_metadata_price(&meta) as u128), (TokensMetadata::get_coin_metadata_denom(&meta) as u128))
+        };
 
         let position = map::borrow(user_map, &asset);
-        
         let asset_book = borrow_global<AssetBook>(@dev);
         let asset_ref = map::borrow(&asset_book.book, &asset);
-        
+
         build_view_position(asset, position, asset_ref)
     }
 
@@ -745,23 +675,19 @@ module dev::QiaraPerpsV88 {
     public fun get_market(asset: String): ViewAsset acquires AssetBook {
         let asset_book = borrow_global<AssetBook>(@dev);
         let asset_ref = map::borrow(&asset_book.book, &asset);
-        
         build_view_market(asset, asset_ref)
     }
 
     #[view]
     public fun get_all_positions(shared: String): vector<ViewPosition> acquires Markets, UserBook, AssetBook {
-        let markets = borrow_global<Markets>(@dev);
         let user_book = borrow_global<UserBook>(@dev);
-        let asset_book = borrow_global<AssetBook>(@dev);
         let result = vector::empty<ViewPosition>();
-        
-        if (!table::contains(&user_book.book, copy shared)) {
-            return result
-        };
-        
+        if (!table::contains(&user_book.book, copy shared)) return result;
+
+        let markets = borrow_global<Markets>(@dev);
+        let asset_book = borrow_global<AssetBook>(@dev);
         let user_map = table::borrow(&user_book.book, shared);
-        
+
         let i = 0;
         let len = vector::length(&markets.list);
         while (i < len) {
@@ -775,7 +701,6 @@ module dev::QiaraPerpsV88 {
             };
             i = i + 1;
         };
-        
         result
     }
 
@@ -784,7 +709,7 @@ module dev::QiaraPerpsV88 {
         let markets = borrow_global<Markets>(@dev);
         let asset_book = borrow_global<AssetBook>(@dev);
         let result = vector::empty<ViewAsset>();
-        
+
         let i = 0;
         let len = vector::length(&markets.list);
         while (i < len) {
@@ -793,27 +718,25 @@ module dev::QiaraPerpsV88 {
             vector::push_back(&mut result, build_view_market(asset, asset_ref));
             i = i + 1;
         };
-        
         result
     }
 
     #[view]
-     public fun min_usd_size(): u256 {
+    public fun min_usd_size(): u256 {
         storage::expect_u64(storage::viewConstant(utf8(b"QiaraPerps"), utf8(b"MIN_USD_SIZE_PER_TRADE"))) as u256
     }
 
     #[view]
-     public fun min_token_size(): u256 {
+    public fun min_token_size(): u256 {
         storage::expect_u64(storage::viewConstant(utf8(b"QiaraPerps"), utf8(b"MIN_TOKEN_SIZE_PER_TRADE"))) as u256
     }
 
     #[view]
-     public fun experience_for_action(): u256 {
+    public fun experience_for_action(): u256 {
         storage::expect_u64(storage::viewConstant(utf8(b"QiaraRanks"), utf8(b"POINTS_PER_PERP_ACTION"))) as u256
     }
 
-
-    fun ensure_safety(token: String, amount: u256, reserve_chain: String, reserve_provider: String, reserve_token: String) {
+    fun ensure_safety(token: String, amount: u256, reserve_chain: String, _reserve_provider: String, reserve_token: String) {
         assert!(amount >= min_token_size(), ERROR_SIZE_TOO_SMALL);
         assert!(TokensMetadata::getValue(token, amount) >= min_usd_size(), ERROR_USD_SIZE_TOO_SMALL);
         ChainTypes::ensure_valid_chain_name(reserve_chain);

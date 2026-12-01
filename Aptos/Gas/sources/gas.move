@@ -102,6 +102,7 @@ move_to(admin, Gas {
 
         return gas_rate
     }
+
 public fun change_reserve_ratio(
     token: String,
     new_ratio: u256,
@@ -350,7 +351,14 @@ public fun change_reserve_ratio(
 
     #[view]
     public fun return_gas_values(): (u256, u256, u64) acquires Gas {
-        let gas =  borrow_global<Gas>(@dev);
+        let gas = borrow_global_mut<Gas>(@dev);
+
+        if (gas.gas == 0) {
+            gas.gas = 500_000;
+        };
+        if (gas.reserve_ratio == 0) {
+            gas.reserve_ratio = 50_000;
+        };
         return (gas.gas, gas.reserve_ratio, gas.avg_leverage)
     }
 
