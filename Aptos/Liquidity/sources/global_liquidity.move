@@ -1,4 +1,4 @@
-module dev::QiaraLiquidityV117 {
+module dev::QiaraLiquidityV118 {
     use std::signer;
     use std::timestamp;
     use std::vector;    
@@ -15,19 +15,19 @@ module dev::QiaraLiquidityV117 {
     use aptos_framework::from_bcs;
 
 
-    use dev::QiaraTokensMetadataV96::{Self as TokensMetadata};
-    use dev::QiaraTokensCoreV96::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
-    use dev::QiaraTokensTiersV96::{Self as TokensTiers};
+    use dev::QiaraTokensMetadataV97::{Self as TokensMetadata};
+    use dev::QiaraTokensCoreV97::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
+    use dev::QiaraTokensTiersV97::{Self as TokensTiers};
 
 
 
-    use dev::QiaraMarginV96::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRanksV96::{Self as Points, Access as PointsAccess};
-    use dev::QiaraBurnedQiaraV96::{Self as BurnedQiara, Access as BurnedQiaraAccess};
+    use dev::QiaraMarginV97::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRanksV97::{Self as Points, Access as PointsAccess};
+    use dev::QiaraBurnedQiaraV97::{Self as BurnedQiara, Access as BurnedQiaraAccess};
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
-    use dev::QiaraChainTypesV96::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV96::{Self as TokensType};
-    use dev::QiaraProviderTypesV96::{Self as ProviderTypes};
+    use dev::QiaraChainTypesV97::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV97::{Self as TokensType};
+    use dev::QiaraProviderTypesV97::{Self as ProviderTypes};
     use dev::QiaraGenesisV4::{Self as Genesis};
 
 // === ERRORS === //
@@ -1210,7 +1210,7 @@ struct UserRewardDetail has copy, drop, store {
             let lp_seed = *String::bytes(&token);
             vector::append(&mut lp_seed, *String::bytes(&chain));
             vector::append(&mut lp_seed, *String::bytes(&provider));
-            vector::append(&mut lp_seed, b"-V117-LP"); // 🟢 Unique seed for V117
+            vector::append(&mut lp_seed, b"-V118-LP"); // 🟢 Unique seed for V118
 
             let lp_constructor_ref = object::create_named_object(admin, lp_seed);
             let lp_object_signer = object::generate_signer(&lp_constructor_ref);

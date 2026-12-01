@@ -1,5 +1,5 @@
     [package]
-    name = "QiaraVaultsV119"
+    name = "QiaraVaultsV120"
     version = "2.1.1"
     authors = []
 
@@ -23,22 +23,22 @@ local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-framewor
     rev = 'main'
     subdir = 'Aptos/Util'
 
-    [dependencies.QiaraTokensV96]
+    [dependencies.QiaraTokensV97]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/TokensCore'
 
-    [dependencies.QiaraTypesV96]
+    [dependencies.QiaraTypesV97]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Types'
 
-    [dependencies.QiaraMarginV96]
+    [dependencies.QiaraMarginV97]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Margin'
 
-    [dependencies.QiaraLiquidityV117]
+    [dependencies.QiaraLiquidityV118]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Liquidity'

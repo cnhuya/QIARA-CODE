@@ -1,4 +1,4 @@
-module dev::QiaraTokenVaultsV117{
+module dev::QiaraTokenVaultsV118{
     use std::signer;
     use std::timestamp;
     use std::vector;    
@@ -14,12 +14,12 @@ module dev::QiaraTokenVaultsV117{
     use aptos_framework::account;
     use event::QiaraEventV1::{Self as Event};
 
-    use dev::QiaraTokensMetadataV96::{Self as TokensMetadata};
-    use dev::QiaraTokensCoreV96::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
-    use dev::QiaraTokensTiersV96::{Self as TokensTiers};
+    use dev::QiaraTokensMetadataV97::{Self as TokensMetadata};
+    use dev::QiaraTokensCoreV97::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
+    use dev::QiaraTokensTiersV97::{Self as TokensTiers};
 
-    use dev::QiaraMarginV96::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRanksV96::{Self as Points, Access as PointsAccess};
+    use dev::QiaraMarginV97::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRanksV97::{Self as Points, Access as PointsAccess};
 
     use dev::QiaraSharedV18::{Self as Shared};
     

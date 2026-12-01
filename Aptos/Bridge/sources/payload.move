@@ -1,4 +1,4 @@
-module dev::QiaraPayloadV110
+module dev::QiaraPayloadV111
 
 {
     use std::signer;
@@ -9,8 +9,8 @@ module dev::QiaraPayloadV110
     use std::hash;
     use std::bcs;
     use aptos_std::bcs_stream::{Self};
-    use dev::QiaraChainTypesV96::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV96::{Self as TokenTypes};
+    use dev::QiaraChainTypesV97::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV97::{Self as TokenTypes};
     use event::QiaraEventV1::{Self as Event};
 
     use dev::QiaraNonceV4::{Self as Nonce, Access as NonceAccess};

@@ -1,4 +1,4 @@
-module dev::QiaraBurnedQiaraV96 {
+module dev::QiaraBurnedQiaraV97 {
     use std::signer;
     use std::vector;
     use std::bcs;
@@ -11,10 +11,10 @@ module dev::QiaraBurnedQiaraV96 {
     use aptos_framework::object::{Self, Object, ExtendRef};
 
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
-    use dev::QiaraTokensCoreV96::{Self as TokensCore, Access as TokensCoreAccess};
-    use dev::QiaraTokensQiaraV96::{Self as TokensQiara, Access as TokensQiaraAccess};
+    use dev::QiaraTokensCoreV97::{Self as TokensCore, Access as TokensCoreAccess};
+    use dev::QiaraTokensQiaraV97::{Self as TokensQiara, Access as TokensQiaraAccess};
     use dev::QiaraStorageV26::{Self as storage};
-    use dev::QiaraRanksV96::{Self as Ranks};
+    use dev::QiaraRanksV97::{Self as Ranks};
 
     use event::QiaraEventV1::{Self as Event};
 
@@ -125,7 +125,7 @@ module dev::QiaraBurnedQiaraV96 {
 
     fun init_fee_pool_internal(admin: &signer) {
         if (!exists<FeePool>(ADMIN)) {
-            let constructor_ref = object::create_named_object(admin, b"QiaraBurnedQiaraV96::FeePool");
+            let constructor_ref = object::create_named_object(admin, b"QiaraBurnedQiaraV97::FeePool");
             let extend_ref = object::generate_extend_ref(&constructor_ref);
             move_to(admin, FeePool {
                 total_weight: 0,

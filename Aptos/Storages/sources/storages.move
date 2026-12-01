@@ -1,4 +1,4 @@
-module dev::QiaraStoragesV96 {
+module dev::QiaraStoragesV97 {
     use std::signer;
     use std::string::{Self as string, String, utf8};
     use std::table::{Self, Table};
@@ -8,8 +8,8 @@ module dev::QiaraStoragesV96 {
     use aptos_framework::primary_fungible_store;
     use aptos_framework::object::{Self, Object};
     
-    use dev::QiaraChainTypesV96::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV96::{Self as TokensType};
+    use dev::QiaraChainTypesV97::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV97::{Self as TokensType};
 
     // === ERRORS === //
     const ERROR_NOT_ADMIN: u64 = 0;
