@@ -551,4 +551,17 @@ public fun get_metadata_named(symbol: String): Object<Metadata> {
             project_uri: fungible_asset::project_uri(metadata),
         }
     }
+
+#[view]
+    public fun get_coins_metadata(tokens: vector<String>): vector<CoinMetadata> {
+        let len = vector::length(&tokens);
+        let res = vector::empty<CoinMetadata>();
+        let i = 0;
+        while (i < len) {
+            vector::push_back(&mut res, get_coin_metadata(*vector::borrow(&tokens, i)));
+            i = i + 1;
+        };
+        res
+    }
+
 }

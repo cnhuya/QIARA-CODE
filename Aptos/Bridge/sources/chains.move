@@ -299,10 +299,10 @@ use std::option;
                 let (name, user) = Payload::prepare_p_claim_free_xp(type_names, payload);
                 Validators::acrue_modularity_fee(name, user);
                 Ranks::claim_free_xp(name, user);
-            } else if (event_type == utf8(b"Modular Interest Accrue")) {
-                let (name, user, asset) = Payload::prepare_p_accrue_interest(type_names, payload);
-                Validators::acrue_modularity_fee(user, name);
-                Perps::p_accrue_interest(signer, name, user, asset, Perps::give_permission(&cap.perps));
+            //} else if (event_type == utf8(b"Modular Interest Accrue")) {
+            //    let (name, user, asset) = Payload::prepare_p_accrue_interest(type_names, payload);
+            //    Validators::acrue_modularity_fee(user, name);
+            //    Perps::p_accrue_interest(signer, name, user, asset, Perps::give_permission(&cap.perps));
             } else if (event_type == utf8(b"Modular Trade")) {
                 let (name, user, asset, size, leverage, is_long, reserve_chain, reserve_provider, reserve_token) = Payload::prepare_p_trade(type_names, payload);
                 Validators::acrue_modularity_fee(user, name);

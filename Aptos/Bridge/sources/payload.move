@@ -272,7 +272,7 @@ module dev::QiaraPayloadV111
         return (name, user_bytes)
     }
 
-public fun prepare_p_accrue_interest(type_names: vector<String>, payload: vector<vector<u8>>): (vector<u8>, String, String) acquires Permissions {
+/*public fun prepare_p_accrue_interest(type_names: vector<String>, payload: vector<vector<u8>>): (vector<u8>, String, String) acquires Permissions {
         let (_, user_raw) = find_payload_value(utf8(b"addr"), type_names, payload);
         let (_, shared_raw) = find_payload_value(utf8(b"shared"), type_names, payload);
         let (_, asset_raw) = find_payload_value(utf8(b"asset"), type_names, payload);
@@ -287,7 +287,7 @@ public fun prepare_p_accrue_interest(type_names: vector<String>, payload: vector
         Nonce::increment_nonce(user_bytes, consensus, Nonce::give_permission(&borrow_global<Permissions>(@dev).nonce));
 
         return (user_bytes, shared, asset)
-    }
+    }*/
 
     public fun prepare_p_trade(type_names: vector<String>, payload: vector<vector<u8>>): (vector<u8>, String, String, u64, u64, bool, String, String, String) acquires Permissions {
         let (_, user_raw) = find_payload_value(utf8(b"addr"), type_names, payload);
