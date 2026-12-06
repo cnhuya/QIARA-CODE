@@ -150,13 +150,12 @@ module dev::QiaraStorageV26{
         //register_constant<u64>(admin, utf8(b"QiaraMarket"), utf8(b"NEW_EFFICIENCY_HANDICAP"), 200, true, );
         //register_constant<u64>(admin, utf8(b"QiaraMarket"), utf8(b"NEW_PENALTY_TIME"), 604_800, true, );
 
-        //register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"LEVERAGE"), 1000, true, );
         register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"MAX_POSITION"), 1_000_000, true, false,  );
-        register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"PROFIT_FEE"), 30_000, true,  false, ); // 0.03%
-        //register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"PERPS_PERCENTAGE_SCALE"), 75000, true, );
-        register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"MIN_USD_SIZE_PER_TRADE"), 1_000_000, true,  false, );
-        register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"MIN_TOKEN_SIZE_PER_TRADE"), 1, true,  false, );
-
+        register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"PROFIT_FEE"), 10_000, true,  false, ); // 0.01%
+        register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"MIN_USD_SIZE_PER_TRADE"), 1_000_000, true,  false, ); // 1$
+        register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"MIN_MARKET_TRADE_FEE"), 1_000, true,  false, ); // 0.001%
+        register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"MIN_TOKEN_SIZE_PER_TRADE"), 1, true,  false, ); // 0,000001 
+        //register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"MAX_LEVERAGE"), 5_000_000, true, false, ); // 1x
 
         //register_constant<u64>(admin, utf8(b"QiaraMargin"), utf8(b"BASE_UTIL_FEE"), 1_000_000, true, ); // 1%
         //register_constant<u64>(admin, utf8(b"QiaraMargin"), utf8(b"EXP_SCALE"), 50_000_000, true, );
@@ -194,8 +193,6 @@ module dev::QiaraStorageV26{
         register_constant<u64>(admin, utf8(b"QiaraOracle"), utf8(b"COMMITTEE_POOL_SIZE"), 3, true, false, ); // 3
         register_constant<u64>(admin, utf8(b"QiaraOracle"), utf8(b"MAX_CLAMP_PRICE_STEP"), 1_000_000, true, false, ); // 1%
 
-        register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"MAX_LEVERAGE"), 5_000_000, true, false, ); // 1x
-        //register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"MAX_LEVERAGE_SLASHING"), 2_000_000, true, false, ); // 25x
         //register_constant<u64>(admin, utf8(b"QiaraValidator"), utf8(b"VALIDATOR_COMPUTATION_FEE"), 1_000, true, false, ); // 0.001%
         register_constant<u64>(admin, utf8(b"QiaraPoints"), utf8(b"ANY_FEE_CONVERSION"), 100_000_000, true, false, ); // 100x (1$ fee = 100 points)
         register_constant<u64>(admin, utf8(b"QiaraPoints"), utf8(b"PERPS_VOLUME_CONVERSION"), 1_000, true, false, ); // 0.00001x (1m$ volume  = 1000 points)
@@ -240,13 +237,14 @@ module dev::QiaraStorageV26{
 
     }
 
-    public entry fun more3(admin: &signer) acquires ConstantDatabase,KeyRegistry, ConstantCounter {
+    public entry fun more3(admin: &signer) acquires ConstantDatabase {
         assert!(signer::address_of(admin) == OWNER, ERROR_NOT_ADMIN);
           //      register_constant<u64>(admin, utf8(b"QiaraPoints"), utf8(b"DAILY_CLAIM"), 1_000_000, true, false, ); // 100*level
 //register_constant<u64>(admin, utf8(b"QiaraBridge"), utf8(b"FLAT_USD_FEE"), 10_000, true, false, ); // 0.01$  
- register_constant<u64>(admin, utf8(b"QiaraGas"), utf8(b"MINIMUM_PERP_RESERVE_RATIO"), 50_000, true,  true, ); // 0.05x
-  register_constant<u64>(admin, utf8(b"QiaraGas"), utf8(b"MAX_RESERVE_HISTORY"), 5, true,  true, ); // 5 ENTRIES
- //change_constant_safe<u8>(admin, utf8(b"QiaraBridge"), utf8(b"MINIMUM_UNIQUE_VALIDATORS"), 3 ); // 0.1%  
+//register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"PROFIT_FEE"), 10_000, true,  false, ); // 0.01%
+ //register_constant<u64>(admin, utf8(b"QiaraGas"), utf8(b"MINIMUM_PERP_RESERVE_RATIO"), 50_000, true,  true, ); // 0.05x
+  //register_constant<u64>(admin, utf8(b"QiaraGas"), utf8(b"MAX_RESERVE_HISTORY"), 5, true,  true, ); // 5 ENTRIES
+change_constant_safe<u64>(admin, utf8(b"QiaraPerps"), utf8(b"PROFIT_FEE"), 10_000 ); // 0.1%  
         //change_constant(admin, utf8(b"QiaraOracle"), utf8(b"ROUND_DURATION_MILISECONDS"), bc::to_bytes(&3000), ); // 0.1%  
      //  change_constant(admin, utf8(b"QiaraMarket"), utf8(b"NEW_MULTIPLIER_HANDICAP"), bc::to_bytes(&10_000_000), ); // 0.0001%  
       //  change_constant(admin, utf8(b"QiaraOracle"), utf8(b"REQUIRED_QUORUM"), bc::to_bytes(&2), ); // 0.001%  

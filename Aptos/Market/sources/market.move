@@ -40,8 +40,8 @@ module dev::QiaraVaultsV120 {
 
     use dev::QiaraGasV16::{Self as Gas, Access as GasAccess};
 
-    use dev::QiaraLiquidityV118::{Self as Liquidity, Access as LiquidityAccess};
-    use dev::QiaraTokenVaultsV118::{Self as TokenVaults, Access as TokenVaultsAccess};
+    use dev::QiaraLiquidityV119::{Self as Liquidity, Access as LiquidityAccess};
+    use dev::QiaraTokenVaultsV119::{Self as TokenVaults, Access as TokenVaultsAccess};
 
     use dev::QiaraGenesisV4::{Self as Genesis};
     use dev::QiaraNonceV4::{Self as Nonce};

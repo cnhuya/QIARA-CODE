@@ -1,4 +1,4 @@
-module dev::QiaraLiquidityV118 {
+module dev::QiaraLiquidityV119 {
     use std::signer;
     use std::timestamp;
     use std::vector;    
@@ -92,18 +92,21 @@ module dev::QiaraLiquidityV118 {
     }
 
     struct Vault has key, store, copy, drop {
-        total_shares: u256,       // Actual supply of LP Share tokens in circulation
+        total_shares: u256,
         total_borrowed: u256,
         total_deposited: u256,
         total_staked: u256,
-        total_native_accumulated_rewards: u256, // bridged amount of actual total rewards (for everyone)
-        total_accumulated_interest: u256,       // Lending interest (for everyone)
+        total_native_accumulated_rewards: u256,
+        total_accumulated_interest: u256,
         total_staked_locked_fee: u256,
-        virtual_borrowed: u256, 
-        virtual_deposited: u256, 
-        storage: Object<FungibleStore>,     // Holds synthetic TokensCore tokens (for normal stake)
-        raw_storage: Object<FungibleStore>, // Holds real FA tokens (for stake_raw)
-        incentive: Incentive,           
+        virtual_borrowed: u256,
+        virtual_deposited: u256,
+        // 🟢 NEW — audit-only, NOT in get_total_assets() / NOT in the redeem ratio
+        total_trader_profit_paid: u256,    // cumulative profit paid out to winning traders
+        total_trader_loss_captured: u256,  // cumulative loss captured for LPs
+        storage: Object<FungibleStore>,
+        raw_storage: Object<FungibleStore>,
+        incentive: Incentive,
         w_tracker: WithdrawTracker,
         last_update: u64,
     }
@@ -842,6 +845,103 @@ module dev::QiaraLiquidityV118 {
         provider_vault.w_tracker.amount = provider_vault.w_tracker.amount + amount;
     }
 
+// =========================================================================
+// PERP PnL SETTLEMENT
+// =========================================================================
+// Called by the perp module to settle trader PnL against the lending vault.
+// Under the "no perp reserve" design, LPs are the direct counterparty:
+//   - winning trade  → vault pays out → total_deposited ↓  → LP ratio ↓
+//   - losing trade   → vault captures → total_deposited ↑  → LP ratio ↑
+//
+// The two audit trackers (total_trader_profit_paid / total_trader_loss_captured)
+// are NOT included in get_total_assets() on purpose — they are markers,
+// not assets. Including them would double-count.
+// =========================================================================
+
+/// Pay out a winning trader's profit from the vault.
+///
+/// Withdraws `amount` (1e18-scaled) from the vault's store and deposits it
+/// into the trader's shared storage. Then reduces `total_deposited` — this is
+/// the dilution: every remaining LP's share redeems for slightly less.
+///
+/// `isRaw`: true  → pull from `raw_storage` (real FA tokens)
+///          false → pull from `storage`     (synthetic TokensCore tokens)
+/// Match the value the trader deposited with, so they get the right token type.
+///
+/// Safety: capped at the store's actual liquid balance. Under high utilization
+/// (`total_borrowed` high, `storage` thin) the full payout may not be possible
+/// in one go. The perp module should retry or split; the tracker only records
+/// what was actually paid.
+public fun record_perp_profit(
+    signer: &signer,
+    shared: String,
+    token: String,
+    chain: String,
+    provider: String,
+    amount: u256,
+    _cap: Permission
+) acquires GlobalVault, Permissions {
+    if (amount == 0) { return };
+
+    let vaults = borrow_global_mut<GlobalVault>(@dev);
+    let vault = find_vault(vaults, token, chain, provider);
+    let storage_address_string = non_user_storage_helper(signer, &vault.storage);
+
+    let amount_u64 = (amount / 1000000000000000000 as u64);
+    if (amount_u64 == 0) { return };
+
+    // Always draws from `storage` — perps no longer touches raw_storage.
+    let store_balance = fungible_asset::balance(vault.storage);
+    if (amount_u64 > store_balance) { amount_u64 = store_balance; };
+    if (amount_u64 == 0) { return };
+
+    let actual_amount_scaled = (amount_u64 as u256) * 1000000000000000000;
+    let shared_perm = Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access);
+
+    let profit_fa = TokensCore::withdraw(storage_address_string, vault.storage, amount_u64, chain);
+    let user_store = Shared::ensure_shared_fungible_storage(shared, TokensCore::get_metadata(token), shared_perm);
+    TokensCore::deposit(shared, user_store, profit_fa, chain);
+
+    if (actual_amount_scaled >= vault.total_deposited) {
+        vault.total_deposited = 0;
+    } else {
+        vault.total_deposited = vault.total_deposited - actual_amount_scaled;
+    };
+
+    vault.total_trader_profit_paid = vault.total_trader_profit_paid + actual_amount_scaled;
+}
+
+/// Book a captured loss for LPs.
+///
+/// The tokens are expected to ALREADY be in the vault's store — the perp
+/// module is responsible for moving them in (from the trader's collateral,
+/// or from an external source). This function only books the gain.
+///
+/// There are two legitimate call sites:
+///   (a) Trader collateral was raw tokens parked outside `total_deposited`
+///       → perp module transfers them into `storage`/`raw_storage`, then
+///         calls this to credit LPs.
+///   (b) Trader collateral was LP shares → do NOT call this. Burn the LP
+///       shares instead (via a `withdraw_token`-style path with
+///       `net_scaled = 0`). Burning shares reduces `total_shares`, which
+///       raises the ratio for remaining LPs — that IS the loss capture.
+///       Calling `record_perp_loss` on top would double-count.
+public fun record_perp_loss(
+    token: String,
+    chain: String,
+    provider: String,
+    amount: u256,
+    _cap: Permission
+) acquires GlobalVault {
+    if (amount == 0) { return };
+
+    let vaults = borrow_global_mut<GlobalVault>(@dev);
+    let vault = find_vault(vaults, token, chain, provider);
+
+    vault.total_deposited = vault.total_deposited + amount;
+    vault.total_trader_loss_captured = vault.total_trader_loss_captured + amount;
+}
+
 // === PUBLIC VIEWS === //
     #[view]
     public fun return_raw_data_vault(token: String, chain: String,provider: String): (u256,u256,u256,u256) acquires GlobalVault {
@@ -988,6 +1088,18 @@ module dev::QiaraLiquidityV118 {
         } else {
             ((negative_supply * 100_000_000) / positive_supply)
         }
+    }
+
+    /// Returns (profit_paid, loss_captured) for the vault. Both cumulative, both
+    /// 1e18-scaled. Net LP impact of perp activity = loss_captured − profit_paid.
+    #[view]
+    public fun return_perp_pnl_stats(
+        token: String,
+        chain: String,
+        provider: String
+    ): (u256, u256) acquires GlobalVault {
+        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
+        (vault.total_trader_profit_paid, vault.total_trader_loss_captured)
     }
 
 struct UserRewardDetail has copy, drop, store {
@@ -1210,7 +1322,7 @@ struct UserRewardDetail has copy, drop, store {
             let lp_seed = *String::bytes(&token);
             vector::append(&mut lp_seed, *String::bytes(&chain));
             vector::append(&mut lp_seed, *String::bytes(&provider));
-            vector::append(&mut lp_seed, b"-V118-LP"); // 🟢 Unique seed for V118
+            vector::append(&mut lp_seed, b"-V119-LP"); // 🟢 Unique seed for V119
 
             let lp_constructor_ref = object::create_named_object(admin, lp_seed);
             let lp_object_signer = object::generate_signer(&lp_constructor_ref);
@@ -1272,9 +1384,11 @@ struct UserRewardDetail has copy, drop, store {
                 total_borrowed: 0,
                 total_deposited: 0,
                 total_staked_locked_fee: 0,
+                total_trader_profit_paid: 0,      // 🟢 NEW
+                total_trader_loss_captured: 0,    // 🟢 NEW
                 w_tracker: WithdrawTracker { day: ((timestamp::now_seconds() / 86400) as u16), amount: 0, limit: 0 },
-                storage: vault_store,         
-                raw_storage: raw_vault_store, 
+                storage: vault_store,
+                raw_storage: raw_vault_store,
                 incentive: Incentive {
                     deployer: @0x0,
                     total_amount: 0,
