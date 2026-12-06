@@ -19,7 +19,7 @@ use std::option;
     use dev::QiaraTokensCoreV97::{Self as TokensCore, Access as TokensCoreAccess};
     use dev::QiaraTokensQiaraV97::{Self as TokensQiara, Access as TokensQiaraAccess};
     use dev::QiaraTokensOmnichainV97::{Self as TokensOmnichain, Access as TokensOmnichainAccess};
-    use dev::QiaraVaultsV120::{Self as Market, Access as MarketAccess};
+    use dev::QiaraVaultsV121::{Self as Market, Access as MarketAccess};
     use dev::QiaraGovernanceV45::{Self as Governance};
     use dev::QiaraPayloadV111 as Payload;
     use dev::QiaraValidatorsV111::{Self as Validators, Access as ValidatorsAccess};

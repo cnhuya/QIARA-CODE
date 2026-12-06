@@ -14,7 +14,7 @@ module dev::QiaraPerpsV88 {
     use dev::QiaraTokensMetadataV97::{Self as TokensMetadata, Access as TokensMetadataAccess};
 
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
-    use dev::QiaraVaultsV120::{Self as Market, Access as MarketAccess};
+    use dev::QiaraVaultsV121::{Self as Market, Access as MarketAccess};
     use dev::QiaraTokenVaultsV119::{Self as TokenVaults, Access as TokenVaultsAccess};
 
     use dev::QiaraLiquidityV119::{Self as Liquidity, Access as LiquidityAccess};
@@ -201,7 +201,7 @@ struct Position has copy, drop, store {
             assert!((price as u128) >= desired_price, ERROR_PRICE_NOT_SETTLED);
         };
 
-        execute_trade(@0x0, user, shared, asset, (size as u256), (leverage as u64), isLong, reserve_chain, reserve_provider, reserve_token);
+        execute_trade(signer, @0x0, user, shared, asset, (size as u256), (leverage as u64), isLong, reserve_chain, reserve_provider, reserve_token);
     }
 
 /// === ENTRY FUNCTIONS ===
@@ -231,7 +231,7 @@ struct Position has copy, drop, store {
 
     public entry fun trade(signer: &signer, user: vector<u8>, shared: String, asset: String, size: u256, leverage: u64, isLong: bool, reserve_chain: String, reserve_provider: String, reserve_token: String) acquires UserBook, AssetBook, Permissions {
         assert!(bcs::to_bytes(&signer::address_of(signer)) == user, ERROR_SENDER_DOESNT_MATCH_SIGNER);
-        execute_trade(@0x0, user, shared, asset, size, leverage, isLong, reserve_chain, reserve_provider, reserve_token);
+        execute_trade(signer, @0x0, user, shared, asset, size, leverage, isLong, reserve_chain, reserve_provider, reserve_token);
     }
 
     public entry fun change_reserve(_signer: &signer, user: vector<u8>, shared: String, asset: String, new_reserve_chain: String, new_reserve_provider: String, new_reserve_token: String) acquires UserBook {
@@ -240,7 +240,7 @@ struct Position has copy, drop, store {
 
 /// === PERMISSIONLESS INTERFACE ===
     public fun p_trade(validator: &signer, user: vector<u8>, shared: String, asset: String, size: u256, leverage: u64, isLong: bool, reserve_chain: String, reserve_provider: String, reserve_token: String, _perm: Permission) acquires UserBook, AssetBook, Permissions {
-        execute_trade(signer::address_of(validator), user, shared, asset, size, leverage, isLong, reserve_chain, reserve_provider, reserve_token);
+        execute_trade(signer, signer::address_of(validator), user, shared, asset, size, leverage, isLong, reserve_chain, reserve_provider, reserve_token);
     }
 
     public fun p_change_reserve(_validator: &signer, user: vector<u8>, shared: String, asset: String, new_reserve_chain: String, new_reserve_provider: String, new_reserve_token: String, _perm: Permission) acquires UserBook {

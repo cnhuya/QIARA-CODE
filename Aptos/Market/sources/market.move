@@ -1,4 +1,4 @@
-module dev::QiaraVaultsV120 {
+module dev::QiaraVaultsV121 {
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::timestamp;
@@ -1357,167 +1357,118 @@ public entry fun stake_raw(
         Event::emit_market_event(utf8(b"Borrow"), data);
     }
 
-    public entry fun virtual_borrow(signer: &signer, shared: String, token: String, chain: String, provider: String, amount: u64) acquires Permissions {
-        let sender = bcs::to_bytes(&signer::address_of(signer));
-        let amount_u256 = (amount as u256)*1000000000000000000;
+    public fun p_virtual_borrow(
+    validator: &signer,
+    shared: String, user: vector<u8>,
+    token: String, chain: String, provider: String, amount: u64,
+    _cap: Permission,
+): u256 acquires Permissions {
+    Shared::assert_is_sub_owner(shared, user);
+    let amount_u256 = (amount as u256) * 1000000000000000000;
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked,total_native_accumulated_rewards,  total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee,last_update) = Liquidity::return_raw_vault(token, chain, provider);
-        let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
+    let (_, total_borrowed, total_deposited, total_staked, _, _, _, _, _, _, _) =
+        Liquidity::return_raw_vault(token, chain, provider);
+    let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards,
+         user_points, total_apr, borrow_apr, utilization, price,
+         user_gas_reducted, user_xp_increased, shares_ratio) =
+        new_accrue(validator, shared, user, token, chain, provider);
 
-////        let (_, _fee) = TokensMetadata::impact(token, amount_u256/1000000000000000000, total_deposited/1000000000000000000, true, utf8(b"spot"), TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).tokens_metadata));
-        let (amount_u256,fee) = handle_withdrawal_fee(token, chain, provider,  amount_u256);
-        if(amount_u256 == 0) { return };
+    let (amount_u256, _fee) = handle_withdrawal_fee(token, chain, provider, amount_u256);
+    if (amount_u256 == 0) { return 0 };
 
-        let gas_rate = Gas::add_borrow(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
-        
+    Gas::add_borrow(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
 
-        Liquidity::add_virtual_borrow(token, chain, provider, amount_u256, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
-        Liquidity::remove_deposit(token, chain, provider, amount_u256, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
-        Margin::add_virtual_borrow(shared, bcs::to_bytes(&signer::address_of(signer)), token, chain, provider, amount_u256, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
-        
-            
-        let data = vector[
-            // Items from the event top-level fields
-            Event::create_data_struct(utf8(b"sender"), utf8(b"address"), bcs::to_bytes(&signer::address_of(signer))),
-            Event::create_data_struct(utf8(b"shared"), utf8(b"string"), bcs::to_bytes(&shared)),
-            Event::create_data_struct(utf8(b"token"), utf8(b"string"), bcs::to_bytes(&token)),
-            Event::create_data_struct(utf8(b"chain"), utf8(b"string"), bcs::to_bytes(&chain)),
-            Event::create_data_struct(utf8(b"provider"), utf8(b"string"), bcs::to_bytes(&provider)),
+    Liquidity::add_virtual_borrow(token, chain, provider, amount_u256,
+        Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
+    Liquidity::remove_deposit(token, chain, provider, amount_u256,
+        Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
+    Margin::add_virtual_borrow(shared, user, token, chain, provider, amount_u256,
+        Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
 
-            // Original items from the data vector
-            Event::create_data_struct(utf8(b"amount"), utf8(b"u256"), bcs::to_bytes(&amount_u256)),
-            
-            Event::create_data_struct(utf8(b"points"), utf8(b"u256"), bcs::to_bytes(&user_points)),
-            Event::create_data_struct(utf8(b"lend_rewards"), utf8(b"u256"), bcs::to_bytes(&user_lend_rewards)),
+    let data = vector[
+        Event::create_data_struct(utf8(b"sender"), utf8(b"address"), bcs::to_bytes(&user)),
+        Event::create_data_struct(utf8(b"shared"), utf8(b"string"), bcs::to_bytes(&shared)),
+        Event::create_data_struct(utf8(b"token"), utf8(b"string"), bcs::to_bytes(&token)),
+        Event::create_data_struct(utf8(b"chain"), utf8(b"string"), bcs::to_bytes(&chain)),
+        Event::create_data_struct(utf8(b"provider"), utf8(b"string"), bcs::to_bytes(&provider)),
+        Event::create_data_struct(utf8(b"amount"), utf8(b"u256"), bcs::to_bytes(&amount_u256)),
+        Event::create_data_struct(utf8(b"points"), utf8(b"u256"), bcs::to_bytes(&user_points)),
+        Event::create_data_struct(utf8(b"lend_rewards"), utf8(b"u256"), bcs::to_bytes(&user_lend_rewards)),
+        Event::create_data_struct(utf8(b"total_rewards"), utf8(b"u256"), bcs::to_bytes(&total_rewards)),
+        Event::create_data_struct(utf8(b"total_interest"), utf8(b"u256"), bcs::to_bytes(&total_interest)),
+        Event::create_data_struct(utf8(b"total_apr"), utf8(b"u256"), bcs::to_bytes(&total_apr)),
+        Event::create_data_struct(utf8(b"borrow_apr"), utf8(b"u256"), bcs::to_bytes(&borrow_apr)),
+        Event::create_data_struct(utf8(b"utilization"), utf8(b"u256"), bcs::to_bytes(&utilization)),
+        Event::create_data_struct(utf8(b"additional_xp_from_ref_code"), utf8(b"u256"), bcs::to_bytes(&user_xp_increased)),
+        Event::create_data_struct(utf8(b"fee_reduced_from_ref_code"), utf8(b"u256"), bcs::to_bytes(&user_gas_reducted)),
+        Event::create_data_struct(utf8(b"ratio"), utf8(b"u256"), bcs::to_bytes(&shares_ratio)),
+        Event::create_data_struct(utf8(b"total_deposited"), utf8(b"u256"), bcs::to_bytes(&total_deposited)),
+        Event::create_data_struct(utf8(b"total_borrowed"), utf8(b"u256"), bcs::to_bytes(&total_borrowed)),
+        Event::create_data_struct(utf8(b"total_staked"), utf8(b"u256"), bcs::to_bytes(&total_staked)),
+        Event::create_data_struct(utf8(b"price"), utf8(b"u256"), bcs::to_bytes(&price)),
+    ];
+    if (user_borrow_interest > 0) {
+        vector::push_back(&mut data,
+            Event::create_data_struct(utf8(b"borrow_interest"), utf8(b"u256"), bcs::to_bytes(&user_borrow_interest)));
+    };
+    Event::emit_market_event(utf8(b"Virtual Borrow"), data);
+    amount_u256
+}
 
-            Event::create_data_struct(utf8(b"total_rewards"), utf8(b"u256"), bcs::to_bytes(&total_rewards)),
-            Event::create_data_struct(utf8(b"total_interest"), utf8(b"u256"), bcs::to_bytes(&total_interest)),
-            Event::create_data_struct(utf8(b"total_apr"), utf8(b"u256"), bcs::to_bytes(&total_apr)),
-            Event::create_data_struct(utf8(b"borrow_apr"), utf8(b"u256"), bcs::to_bytes(&borrow_apr)),
-            Event::create_data_struct(utf8(b"utilization"), utf8(b"u256"), bcs::to_bytes(&utilization)),
+public fun p_virtual_repay(
+    validator: &signer,
+    shared: String, user: vector<u8>,
+    token: String, chain: String, provider: String, amount: u64,
+    _cap: Permission,
+): u256 acquires Permissions {
+    Shared::assert_is_sub_owner(shared, user);
+    let amount_u256 = (amount as u256) * 1000000000000000000;
 
-            Event::create_data_struct(utf8(b"additional_xp_from_ref_code"), utf8(b"u256"), bcs::to_bytes(&user_xp_increased)),
-            Event::create_data_struct(utf8(b"fee_reduced_from_ref_code"), utf8(b"u256"), bcs::to_bytes(&user_gas_reducted)),
+    let (_, total_borrowed, total_deposited, total_staked, _, _, _, _, _, _, _) =
+        Liquidity::return_raw_vault(token, chain, provider);
+    let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards,
+         user_points, total_apr, borrow_apr, utilization, price,
+         user_gas_reducted, user_xp_increased, shares_ratio) =
+        new_accrue(validator, shared, user, token, chain, provider);
 
-             Event::create_data_struct(utf8(b"ratio"), utf8(b"u256"), bcs::to_bytes(&shares_ratio)),
+    Gas::add_deposit(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
 
-            Event::create_data_struct(utf8(b"total_deposited"), utf8(b"u256"), bcs::to_bytes(&total_deposited)),
-            Event::create_data_struct(utf8(b"total_borrowed"), utf8(b"u256"), bcs::to_bytes(&total_borrowed)),
-            Event::create_data_struct(utf8(b"total_staked"), utf8(b"u256"), bcs::to_bytes(&total_staked)),
-            Event::create_data_struct(utf8(b"price"), utf8(b"u256"), bcs::to_bytes(&price)),
-        ];
+    Liquidity::remove_virtual_borrow(token, chain, provider, amount_u256,
+        Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
+    Liquidity::add_deposit(token, chain, provider, amount_u256,
+        Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
+    Margin::remove_virtual_borrow(shared, user, token, chain, provider, amount_u256,
+        Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
 
-        if(user_borrow_interest > 0){
-            vector::push_back(&mut data, Event::create_data_struct(utf8(b"borrow_interest"), utf8(b"u256"), bcs::to_bytes(&user_borrow_interest)))
-        };
-
-        Event::emit_market_event(utf8(b"Virtual Borrow"), data);
-    }
-
-    public entry fun virtual_deposit(signer: &signer, shared: String, token: String, chain: String, provider: String, amount: u64) acquires Permissions {
-        let sender = bcs::to_bytes(&signer::address_of(signer));
-        let amount_u256 = (amount as u256)*1000000000000000000;
-
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
-
-        let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
-
-        let gas_rate = Gas::add_deposit(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
-        
-
-        Liquidity::add_virtual_deposit(token, chain, provider, amount_u256, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
-        Margin::add_virtual_deposit(shared, bcs::to_bytes(&signer::address_of(signer)), token, chain, provider, amount_u256, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
-                    
-        let data = vector[
-            // Items from the event top-level fields
-            Event::create_data_struct(utf8(b"sender"), utf8(b"address"), bcs::to_bytes(&signer::address_of(signer))),
-            Event::create_data_struct(utf8(b"shared"), utf8(b"string"), bcs::to_bytes(&shared)),
-            Event::create_data_struct(utf8(b"token"), utf8(b"string"), bcs::to_bytes(&token)),
-            Event::create_data_struct(utf8(b"chain"), utf8(b"string"), bcs::to_bytes(&chain)),
-            Event::create_data_struct(utf8(b"provider"), utf8(b"string"), bcs::to_bytes(&provider)),
-
-            // Original items from the data vector
-            Event::create_data_struct(utf8(b"amount"), utf8(b"u256"), bcs::to_bytes(&amount_u256)),
-            
-            Event::create_data_struct(utf8(b"points"), utf8(b"u256"), bcs::to_bytes(&user_points)),
-            Event::create_data_struct(utf8(b"lend_rewards"), utf8(b"u256"), bcs::to_bytes(&user_lend_rewards)),
-
-            Event::create_data_struct(utf8(b"total_rewards"), utf8(b"u256"), bcs::to_bytes(&total_rewards)),
-            Event::create_data_struct(utf8(b"total_interest"), utf8(b"u256"), bcs::to_bytes(&total_interest)),
-            Event::create_data_struct(utf8(b"total_apr"), utf8(b"u256"), bcs::to_bytes(&total_apr)),
-            Event::create_data_struct(utf8(b"borrow_apr"), utf8(b"u256"), bcs::to_bytes(&borrow_apr)),
-            Event::create_data_struct(utf8(b"utilization"), utf8(b"u256"), bcs::to_bytes(&utilization)),
-
-            Event::create_data_struct(utf8(b"additional_xp_from_ref_code"), utf8(b"u256"), bcs::to_bytes(&user_xp_increased)),
-            Event::create_data_struct(utf8(b"fee_reduced_from_ref_code"), utf8(b"u256"), bcs::to_bytes(&user_gas_reducted)),
-
-            Event::create_data_struct(utf8(b"ratio"), utf8(b"u256"), bcs::to_bytes(&shares_ratio)),
-
-            Event::create_data_struct(utf8(b"total_deposited"), utf8(b"u256"), bcs::to_bytes(&total_deposited)),
-            Event::create_data_struct(utf8(b"total_borrowed"), utf8(b"u256"), bcs::to_bytes(&total_borrowed)),
-            Event::create_data_struct(utf8(b"total_staked"), utf8(b"u256"), bcs::to_bytes(&total_staked)),
-            Event::create_data_struct(utf8(b"price"), utf8(b"u256"), bcs::to_bytes(&price)),
-        ];
-
-        if(user_borrow_interest > 0){
-            vector::push_back(&mut data, Event::create_data_struct(utf8(b"borrow_interest"), utf8(b"u256"), bcs::to_bytes(&user_borrow_interest)))
-        };
-
-        Event::emit_market_event(utf8(b"Virtual Deposit"), data);
-    }
-
-    public entry fun virtual_repay(signer: &signer, shared: String, token: String, chain: String, provider: String, amount: u64) acquires Permissions {
-        let sender = bcs::to_bytes(&signer::address_of(signer));
-        let amount_u256 = (amount as u256)*1000000000000000000;
-
-        let (total_liquidity, total_borrowed, total_deposited, total_staked,total_native_accumulated_rewards,  total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee,last_update) = Liquidity::return_raw_vault(token, chain, provider);
-        let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
-
-        let gas_rate = Gas::add_deposit(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
-        
-
-        Liquidity::remove_virtual_borrow(token, chain, provider, amount_u256, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
-        Liquidity::add_deposit(token, chain, provider, amount_u256, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
-        Margin::remove_virtual_borrow(shared, bcs::to_bytes(&signer::address_of(signer)), token, chain, provider, amount_u256, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
-        
-            
-        let data = vector[
-            // Items from the event top-level fields
-            Event::create_data_struct(utf8(b"sender"), utf8(b"address"), bcs::to_bytes(&signer::address_of(signer))),
-            Event::create_data_struct(utf8(b"shared"), utf8(b"string"), bcs::to_bytes(&shared)),
-            Event::create_data_struct(utf8(b"token"), utf8(b"string"), bcs::to_bytes(&token)),
-            Event::create_data_struct(utf8(b"chain"), utf8(b"string"), bcs::to_bytes(&chain)),
-            Event::create_data_struct(utf8(b"provider"), utf8(b"string"), bcs::to_bytes(&provider)),
-
-            // Original items from the data vector
-            Event::create_data_struct(utf8(b"amount"), utf8(b"u256"), bcs::to_bytes(&amount_u256)),
-            
-            Event::create_data_struct(utf8(b"points"), utf8(b"u256"), bcs::to_bytes(&user_points)),
-            Event::create_data_struct(utf8(b"lend_rewards"), utf8(b"u256"), bcs::to_bytes(&user_lend_rewards)),
-
-            Event::create_data_struct(utf8(b"total_rewards"), utf8(b"u256"), bcs::to_bytes(&total_rewards)),
-            Event::create_data_struct(utf8(b"total_interest"), utf8(b"u256"), bcs::to_bytes(&total_interest)),
-            Event::create_data_struct(utf8(b"total_apr"), utf8(b"u256"), bcs::to_bytes(&total_apr)),
-            Event::create_data_struct(utf8(b"borrow_apr"), utf8(b"u256"), bcs::to_bytes(&borrow_apr)),
-            Event::create_data_struct(utf8(b"utilization"), utf8(b"u256"), bcs::to_bytes(&utilization)),
-
-            Event::create_data_struct(utf8(b"additional_xp_from_ref_code"), utf8(b"u256"), bcs::to_bytes(&user_xp_increased)),
-            Event::create_data_struct(utf8(b"fee_reduced_from_ref_code"), utf8(b"u256"), bcs::to_bytes(&user_gas_reducted)),
-
-             Event::create_data_struct(utf8(b"ratio"), utf8(b"u256"), bcs::to_bytes(&shares_ratio)),
-
-            Event::create_data_struct(utf8(b"total_deposited"), utf8(b"u256"), bcs::to_bytes(&total_deposited)),
-            Event::create_data_struct(utf8(b"total_borrowed"), utf8(b"u256"), bcs::to_bytes(&total_borrowed)),
-            Event::create_data_struct(utf8(b"total_staked"), utf8(b"u256"), bcs::to_bytes(&total_staked)),
-            Event::create_data_struct(utf8(b"price"), utf8(b"u256"), bcs::to_bytes(&price)),
-        ];
-
-        if(user_borrow_interest > 0){
-            vector::push_back(&mut data, Event::create_data_struct(utf8(b"borrow_interest"), utf8(b"u256"), bcs::to_bytes(&user_borrow_interest)))
-        };
-
-        Event::emit_market_event(utf8(b"Virtual Repay"), data);
-    }
+    let data = vector[
+        Event::create_data_struct(utf8(b"sender"), utf8(b"address"), bcs::to_bytes(&user)),
+        Event::create_data_struct(utf8(b"shared"), utf8(b"string"), bcs::to_bytes(&shared)),
+        Event::create_data_struct(utf8(b"token"), utf8(b"string"), bcs::to_bytes(&token)),
+        Event::create_data_struct(utf8(b"chain"), utf8(b"string"), bcs::to_bytes(&chain)),
+        Event::create_data_struct(utf8(b"provider"), utf8(b"string"), bcs::to_bytes(&provider)),
+        Event::create_data_struct(utf8(b"amount"), utf8(b"u256"), bcs::to_bytes(&amount_u256)),
+        Event::create_data_struct(utf8(b"points"), utf8(b"u256"), bcs::to_bytes(&user_points)),
+        Event::create_data_struct(utf8(b"lend_rewards"), utf8(b"u256"), bcs::to_bytes(&user_lend_rewards)),
+        Event::create_data_struct(utf8(b"total_rewards"), utf8(b"u256"), bcs::to_bytes(&total_rewards)),
+        Event::create_data_struct(utf8(b"total_interest"), utf8(b"u256"), bcs::to_bytes(&total_interest)),
+        Event::create_data_struct(utf8(b"total_apr"), utf8(b"u256"), bcs::to_bytes(&total_apr)),
+        Event::create_data_struct(utf8(b"borrow_apr"), utf8(b"u256"), bcs::to_bytes(&borrow_apr)),
+        Event::create_data_struct(utf8(b"utilization"), utf8(b"u256"), bcs::to_bytes(&utilization)),
+        Event::create_data_struct(utf8(b"additional_xp_from_ref_code"), utf8(b"u256"), bcs::to_bytes(&user_xp_increased)),
+        Event::create_data_struct(utf8(b"fee_reduced_from_ref_code"), utf8(b"u256"), bcs::to_bytes(&user_gas_reducted)),
+        Event::create_data_struct(utf8(b"ratio"), utf8(b"u256"), bcs::to_bytes(&shares_ratio)),
+        Event::create_data_struct(utf8(b"total_deposited"), utf8(b"u256"), bcs::to_bytes(&total_deposited)),
+        Event::create_data_struct(utf8(b"total_borrowed"), utf8(b"u256"), bcs::to_bytes(&total_borrowed)),
+        Event::create_data_struct(utf8(b"total_staked"), utf8(b"u256"), bcs::to_bytes(&total_staked)),
+        Event::create_data_struct(utf8(b"price"), utf8(b"u256"), bcs::to_bytes(&price)),
+    ];
+    if (user_borrow_interest > 0) {
+        vector::push_back(&mut data,
+            Event::create_data_struct(utf8(b"borrow_interest"), utf8(b"u256"), bcs::to_bytes(&user_borrow_interest)));
+    };
+    Event::emit_market_event(utf8(b"Virtual Repay"), data);
+    amount_u256
+}
 
 
     public fun repay(signer: &signer,shared: String,  token: String, chain: String, provider: String, amount: u64) acquires Permissions {
@@ -1701,63 +1652,81 @@ public entry fun stake_raw(
         let id = (TokensMetadata::get_coin_metadata_tier(&metadata) as u8);
         let price = TokensMetadata::get_coin_metadata_price(&metadata);
 
-        // 3. UPDATE VAULT
-        Liquidity::update(token, chain, provider, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
-        Liquidity::update_incentive_index(token, chain, provider, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
+    // 3. UPDATE VAULT
+    Liquidity::update(
+        token, chain, provider,
+        Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity)
+    );
+    Liquidity::update_incentive_index(
+        token, chain, provider,
+        Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity)
+    );
 
-        let current_time = timestamp::now_seconds();
-        let time_diff = current_time - last_update;
+    let current_time = timestamp::now_seconds();
+    let time_diff = current_time - last_update;
 
-        // 4. CALCULATE BORROW_APR & ACCRUE INTEREST
-        let (_, total_apr, borrow_apr) = Liquidity::calculate_minimal_apr(id, utilization);
+    // 4. CALCULATE BORROW_APR & ACCRUE INTEREST
+    let (_, total_apr, borrow_apr) = Liquidity::calculate_minimal_apr(id, utilization);
 
-        let global_accrued_interest = 0;
-        if (total_borrowed > 0 && time_diff > 0) {
-            global_accrued_interest = calculate_global_interest(total_borrowed, borrow_apr, (time_diff as u256));
-        };
-        if (global_accrued_interest > 0) {
-            let minted_interest = Liquidity::add_accumulated_interest(
-                signer, token, chain, provider, global_accrued_interest,
+    // 🟢 snapshot BEFORE accrual — used as denominator in both steps
+    let total_debt_before = total_borrowed + virtual_borrowed;
+
+    let global_accrued_interest = 0;
+    if (total_debt_before > 0 && time_diff > 0) {
+        global_accrued_interest = calculate_global_interest(
+            total_debt_before, borrow_apr, (time_diff as u256)
+        );
+    };
+    if (global_accrued_interest > 0) {
+        let minted_interest = Liquidity::add_accumulated_interest(
+            signer, token, chain, provider, global_accrued_interest,
+            Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity)
+        );
+        if (minted_interest > 0) {
+            Liquidity::add_borrow(
+                token, chain, provider, minted_interest,
                 Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity)
             );
-            if (minted_interest > 0) {
-                Liquidity::add_borrow(
-                    token, chain, provider, minted_interest,
-                    Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity)
-                );
-            };
         };
+    };
 
-        // Re-fetch vault state after the updates above
-        let (
-            _total_liquidity,
-            total_borrowed,
-            total_deposited,
-            total_staked,
-            total_native_accumulated_rewards,
+    // Re-fetch vault state after the updates above
+    let (
+        _total_liquidity,
+        total_borrowed,
+        total_deposited,
+        total_staked,
+        total_native_accumulated_rewards,
+        total_accumulated_interest,
+        virtual_borrowed,
+        virtual_deposited,
+        total_shares,
+        total_staked_locked_fee,
+        _last_update,
+    ) = Liquidity::return_raw_vault(token, chain, provider);
+
+    utilization = Liquidity::get_utilization_ratio(
+        total_deposited, virtual_deposited, total_borrowed, virtual_borrowed, total_staked
+    );
+    (_, total_apr, borrow_apr) = Liquidity::calculate_minimal_apr(id, utilization);
+
+    // 5. CALCULATE USER INTEREST
+    let user_total_debt = user_borrowed + user_virtual_borrowed;
+    let user_interest_accrued = 0;
+    if (user_total_debt > 0 && total_debt_before > 0) {
+        user_interest_accrued = calculate_user_borrow_interest(
             total_accumulated_interest,
-            virtual_borrowed,
-            virtual_deposited,
-            total_shares,
-            total_staked_locked_fee,
-            _last_update,
-        ) = Liquidity::return_raw_vault(token, chain, provider);
-
-        utilization = Liquidity::get_utilization_ratio(
-            total_deposited, virtual_deposited, total_borrowed, virtual_borrowed, total_staked
+            user_accumulated_interest_index,
+            user_total_debt,
+            total_debt_before,        // 🟢 pre-accrual total debt — NOT re-fetched total_borrowed
         );
-        (_, total_apr, borrow_apr) = Liquidity::calculate_minimal_apr(id, utilization);
-
-        // 5. CALCULATE USER INTEREST
-        let user_total_debt = user_borrowed + user_virtual_borrowed;
-        let user_interest_accrued = 0;
-        if (user_total_debt > 0) {
-            user_interest_accrued = calculate_user_borrow_interest(total_accumulated_interest, user_accumulated_interest_index, user_total_debt, total_borrowed);
-        };
-        if (user_interest_accrued > 0) {
-            Margin::add_borrow(shared, user, token, chain, provider, user_interest_accrued, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
-        };
-
+    };
+    if (user_interest_accrued > 0) {
+        Margin::add_borrow(
+            shared, user, token, chain, provider, user_interest_accrued,
+            Margin::give_permission(&borrow_global<Permissions>(@dev).margin)
+        );
+    };
         // 6. (removed) fee rewards are claimed from the BurnedQiara fee pool, not per vault
 
         // 7. DUAL-INDEX VIRTUAL CREDIT INCENTIVE DISTRIBUTION
