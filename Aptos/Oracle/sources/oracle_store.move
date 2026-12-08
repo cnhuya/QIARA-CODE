@@ -18,6 +18,7 @@ module dev::QiaraOracleV18 {
     const ERROR_INVALID_LENGTH: u64 = 1;
     const ERROR_STALE_PRICE: u64 = 2;
     const ERROR_PRICE_NOT_FOUND: u64 = 3;
+    const ERROR_ZERO_PRICE: u64 = 4;
 
     // === CONSTANTS === //
     const ORACLE_DECIMALS: u8 = 8;
@@ -334,7 +335,7 @@ module dev::QiaraOracleV18 {
     /// Resets round state so a pending pull round for this symbol can't
     /// settle over the seeded value in an inconsistent state.
     public fun set_initial_price(symbol: String, price: u128, _perm: &Permission) acquires Prices {
-        assert!(price > 0, ERROR_PRICE_NOT_FOUND);
+        assert!(price > 0, ERROR_ZERO_PRICE);
         let state = borrow_global_mut<Prices>(@dev);
         let now = timestamp::now_seconds();
 
