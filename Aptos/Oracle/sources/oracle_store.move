@@ -328,6 +328,39 @@ module dev::QiaraOracleV18 {
         (false, false)
     }
 
+    // === INITIAL PRICE SETTER === //
+    /// Seeds the price for an asset (e.g. when registering a new token).
+    /// Creates the PriceStore if missing and overwrites the price otherwise.
+    /// Resets round state so a pending pull round for this symbol can't
+    /// settle over the seeded value in an inconsistent state.
+    public fun set_initial_price(symbol: String, price: u128, _perm: &Permission) acquires Prices {
+        assert!(price > 0, ERROR_PRICE_NOT_FOUND);
+        let state = borrow_global_mut<Prices>(@dev);
+        let now = timestamp::now_seconds();
+
+        if (!map::contains_key(&state.prices, &symbol)) {
+            map::add(&mut state.prices, symbol, PriceStore {
+                price,
+                publish_time: now,
+                round_id: 0,
+                request_time: 0,
+                settled: true,
+                rewards_left: 0,
+                submissions: vector::empty(),
+            });
+            emit_price_change(&symbol, 0, price, now);
+        } else {
+            let store = map::borrow_mut(&mut state.prices, &symbol);
+            let old_price = store.price;
+            store.price = price;
+            store.publish_time = now;
+            store.settled = true;
+            store.rewards_left = 0;
+            store.submissions = vector::empty();
+            emit_price_change(&symbol, old_price, price, now);
+        };
+    }
+
     // === EVENT EMITTERS & HELPERS === //
     fun emit_round_settled(round_id: u64, settled_oracles: u64, error_count: u64, total_submitted: u64) {
         let data = vector[
