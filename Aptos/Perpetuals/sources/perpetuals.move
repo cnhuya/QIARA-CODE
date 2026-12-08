@@ -748,10 +748,9 @@ let absorbed = Liquidity::absorb_perp_loss(
 
         let old_perp_type: u8 = if (position.isLong) { 1 } else { 2 };
         let old_leverage = (position.leverage as u64);
-        let old_r_chain = copy position.reserve_chain;
-        let old_r_provider = copy position.reserve_provider;
-        let old_r_token = copy position.reserve_token;
-
+let old_r_chain = position.reserve_chain;
+let old_r_provider = position.reserve_provider;
+let old_r_token = position.reserve_token;
         // ---- Case 3: Flip / Fully Close ----
         if (added_size >= curr_size) {
             let (pnl, is_profit) = calculate_pnl(position.isLong, curr_price, price, curr_size);
