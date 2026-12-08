@@ -63,7 +63,6 @@ module dev::QiaraPerpsV90 {
 // === STRUCTS === //
     struct Permissions has key {
         margin: MarginAccess,
-        metadata: TokensMetadataAccess,
         market: MarketAccess,
         gas: GasAccess,
         shared: SharedAccess,
@@ -176,7 +175,6 @@ module dev::QiaraPerpsV90 {
                 gas: Gas::give_access(admin),
                 margin: Margin::give_access(admin),
                 market: Market::give_access(admin),
-                metadata: TokensMetadata::give_access(admin),
                 shared: Shared::give_access(admin),
                 liquidity: Liquidity::give_access(admin),
             });
@@ -286,14 +284,14 @@ let reserve_provider = position.reserve_provider;
 let interest = position.accrued_interest;
 
 let perms = borrow_global<Permissions>(@dev);
-let liq_perm = Liquidity::give_permission(&perms.liquidity);
+
 let absorbed = Liquidity::absorb_perp_loss(
     shared,
     reserve_token,
     reserve_chain,
     reserve_provider,
     interest,
-    liq_perm,
+    Liquidity::give_permission(&perms.liquidity),
 );
         if (absorbed >= position.accrued_interest) {
             position.accrued_interest = 0;
@@ -370,9 +368,9 @@ let absorbed = Liquidity::absorb_perp_loss(
         );
 
         let perms = borrow_global<Permissions>(@dev);
-        let market_perm = Market::give_permission(&perms.market);
-        let liq_perm = Liquidity::give_permission(&perms.liquidity);
-        let margin_perm = Margin::give_permission(&perms.margin);
+        
+        
+        
 
         let old_perp_type: u8 = if (position.isLong) { 1 } else { 2 };
         update_asset_leverage(asset_ref, curr_size, (position.leverage as u64), old_perp_type, false);
@@ -383,7 +381,7 @@ let absorbed = Liquidity::absorb_perp_loss(
                 Market::p_virtual_repay(
                     keeper, copy target_shared, copy old_owner,
                     copy r_token, copy r_chain, copy r_provider,
-                    requested_u64, market_perm,
+                    requested_u64, Market::give_permission(&perms.market),
                 );
             };
         };
@@ -391,12 +389,12 @@ let absorbed = Liquidity::absorb_perp_loss(
         if (position.leverage_borrowed_amount > 0) {
             Liquidity::remove_perp_leverage_borrow(
                 copy r_token, copy r_chain, copy r_provider,
-                position.leverage_borrowed_amount, liq_perm,
+                position.leverage_borrowed_amount, Liquidity::give_permission(&perms.liquidity),
             );
         };
 
         if (position.used_margin_usd > 0) {
-            Margin::p_remove_perp_margin(copy target_shared, position.used_margin_usd, margin_perm);
+            Margin::p_remove_perp_margin(copy target_shared, position.used_margin_usd, Margin::give_permission(&perms.margin));
         };
 
         let old_lev = (position.leverage as u64);
@@ -407,12 +405,12 @@ let absorbed = Liquidity::absorb_perp_loss(
 
         // Settle loss: auto-absorb from reserve vault first, remainder to perp_debt
         let absorbed = Liquidity::absorb_perp_loss(
-            copy target_shared, copy r_token, copy r_chain, copy r_provider, net_res_scaled, liq_perm,
+            copy target_shared, copy r_token, copy r_chain, copy r_provider, net_res_scaled, Liquidity::give_permission(&perms.liquidity),
         );
         if (net_res_scaled > absorbed) {
             let shortfall = net_res_scaled - absorbed;
             Margin::p_add_perp_debt(
-                copy target_shared, copy r_token, copy r_chain, copy r_provider, shortfall, margin_perm,
+                copy target_shared, copy r_token, copy r_chain, copy r_provider, shortfall, Margin::give_permission(&perms.margin),
             );
         };
 
@@ -556,9 +554,6 @@ let absorbed = Liquidity::absorb_perp_loss(
         let total_oi = asset_ref.shorts + asset_ref.longs;
         update_funding(asset_ref, timestamp::now_seconds());
 
-        // Apply price impact BEFORE reading execution price
-        TokensMetadata::impact(copy asset, size, total_oi, isLong, TokensMetadata::give_permission(&perms.metadata));
-
         let meta = TokensMetadata::get_coin_metadata_by_symbol(copy asset);
         let price = (TokensMetadata::get_coin_metadata_price(&meta) as u256);
         let asset_denom = (TokensMetadata::get_coin_metadata_denom(&meta) as u256);
@@ -627,9 +622,9 @@ let absorbed = Liquidity::absorb_perp_loss(
         let now = timestamp::now_seconds();
         let perp_type: u8 = if (isLong) { 1 } else { 2 };
 
-        let market_perm = Market::give_permission(&perms.market);
-        let liq_perm = Liquidity::give_permission(&perms.liquidity);
-        let margin_perm = Margin::give_permission(&perms.margin);
+        
+        
+        
 
         // ---- Case 1: Open New ----
         if (position.size == 0) {
@@ -637,7 +632,7 @@ let absorbed = Liquidity::absorb_perp_loss(
             let (_, _, available_margin, _, _, _, _, _, _, _) = Margin::get_user_total_usd(copy shared);
             assert!(available_margin >= added_margin_usd, ERROR_INSUFFICIENT_MARGIN);
 
-            Margin::add_perp_margin(copy shared, copy user, added_margin_usd, margin_perm);
+            Margin::add_perp_margin(copy shared, copy user, added_margin_usd, Margin::give_permission(&perms.margin));
 
             position.owner = copy user;
             position.size = (added_size as u128);
@@ -666,7 +661,7 @@ let absorbed = Liquidity::absorb_perp_loss(
                     Market::p_virtual_borrow(
                         signer, copy shared, copy user,
                         copy reserve_token, copy reserve_chain, copy reserve_provider,
-                        req_u64, market_perm,
+                        req_u64, Market::give_permission(&perms.market),
                     )
                 } else { 0 }
             } else { 0 };
@@ -675,7 +670,7 @@ let absorbed = Liquidity::absorb_perp_loss(
             if (lev_target > 0) {
                 Liquidity::add_perp_leverage_borrow(
                     copy reserve_token, copy reserve_chain, copy reserve_provider,
-                    lev_target, liq_perm,
+                    lev_target, Liquidity::give_permission(&perms.liquidity),
                 );
             };
 
@@ -700,7 +695,7 @@ let absorbed = Liquidity::absorb_perp_loss(
             let (_, _, available_margin, _, _, _, _, _, _, _) = Margin::get_user_total_usd(copy shared);
             assert!(available_margin >= added_margin_usd, ERROR_INSUFFICIENT_MARGIN);
 
-            Margin::add_perp_margin(copy shared, copy user, added_margin_usd, margin_perm);
+            Margin::add_perp_margin(copy shared, copy user, added_margin_usd, Margin::give_permission(&perms.margin));
 
             let (f_amt, f_pos) = calculate_funding_pnl(
                 position.isLong, curr_size * curr_price,
@@ -777,18 +772,18 @@ let old_r_token = position.reserve_token;
                     Market::p_virtual_repay(
                         signer, copy shared, copy user,
                         copy old_r_token, copy old_r_chain, copy old_r_provider,
-                        req_u64, market_perm,
+                        req_u64, Market::give_permission(&perms.market),
                     );
                 };
             };
             if (old_lev_borrowed > 0) {
                 Liquidity::remove_perp_leverage_borrow(
                     copy old_r_token, copy old_r_chain, copy old_r_provider,
-                    old_lev_borrowed, liq_perm,
+                    old_lev_borrowed, Liquidity::give_permission(&perms.liquidity),
                 );
             };
             if (old_used_margin > 0) {
-                Margin::remove_perp_margin(copy shared, copy user, old_used_margin, margin_perm);
+                Margin::remove_perp_margin(copy shared, copy user, old_used_margin, Margin::give_permission(&perms.margin));
             };
 
             let fee_res_scaled = settle_close_pnl(
@@ -806,7 +801,7 @@ let old_r_token = position.reserve_token;
                 let (_, _, available_margin, _, _, _, _, _, _, _) = Margin::get_user_total_usd(copy shared);
                 assert!(available_margin >= flip_margin_usd, ERROR_INSUFFICIENT_MARGIN);
 
-                Margin::add_perp_margin(copy shared, copy user, flip_margin_usd, margin_perm);
+                Margin::add_perp_margin(copy shared, copy user, flip_margin_usd, Margin::give_permission(&perms.margin));
 
                 position.owner = copy user;
                 position.size = (remaining_size as u128);
@@ -835,7 +830,7 @@ let old_r_token = position.reserve_token;
                         Market::p_virtual_borrow(
                             signer, copy shared, copy user,
                             copy reserve_token, copy reserve_chain, copy reserve_provider,
-                            req_u64, market_perm,
+                            req_u64, Market::give_permission(&perms.market),
                         )
                     } else { 0 }
                 } else { 0 };
@@ -844,7 +839,7 @@ let old_r_token = position.reserve_token;
                 if (flip_lev_target > 0) {
                     Liquidity::add_perp_leverage_borrow(
                         copy reserve_token, copy reserve_chain, copy reserve_provider,
-                        flip_lev_target, liq_perm,
+                        flip_lev_target, Liquidity::give_permission(&perms.liquidity),
                     );
                 };
 
@@ -881,7 +876,7 @@ let old_r_token = position.reserve_token;
         let unlock_margin_usd = (position.used_margin_usd * added_size) / curr_size;
         position.used_margin_usd = position.used_margin_usd - unlock_margin_usd;
         if (unlock_margin_usd > 0) {
-            Margin::remove_perp_margin(copy shared, copy user, unlock_margin_usd, margin_perm);
+            Margin::remove_perp_margin(copy shared, copy user, unlock_margin_usd, Margin::give_permission(&perms.margin));
         };
 
         let (p1, p1_pos) = combine_signed(pnl, is_profit, f_amt, f_pos);
@@ -941,8 +936,8 @@ let old_r_token = position.reserve_token;
             return 0
         };
 
-        let liq_perm = Liquidity::give_permission(&perms.liquidity);
-        let margin_perm = Margin::give_permission(&perms.margin);
+        
+        
 
         if (net_is_profit) {
             let profit_fee_res_scaled = compute_profit_fee(net_res_scaled, leverage);
@@ -954,25 +949,25 @@ let old_r_token = position.reserve_token;
 
             if (payout_res_scaled > 0) {
                 Liquidity::record_perp_profit(
-                    shared, reserve_token, reserve_chain, reserve_provider, payout_res_scaled, liq_perm
+                    shared, reserve_token, reserve_chain, reserve_provider, payout_res_scaled, Liquidity::give_permission(&perms.liquidity)
                 );
             };
             profit_fee_res_scaled
         } else {
             let absorbed = Liquidity::absorb_perp_loss(
-                copy shared, copy reserve_token, copy reserve_chain, copy reserve_provider, net_res_scaled, liq_perm
+                copy shared, copy reserve_token, copy reserve_chain, copy reserve_provider, net_res_scaled, Liquidity::give_permission(&perms.liquidity)
             );
             if (net_res_scaled > absorbed) {
                 let shortfall = net_res_scaled - absorbed;
                 Margin::add_perp_debt(
-                    shared, user, reserve_token, reserve_chain, reserve_provider, shortfall, margin_perm
+                    shared, user, reserve_token, reserve_chain, reserve_provider, shortfall, Margin::give_permission(&perms.margin)
                 );
             };
             0
         }
     }
 
-    fun migrate_position_reserve(
+       fun migrate_position_reserve(
         signer: &signer,
         perms: &Permissions,
         position: &mut Position,
@@ -983,17 +978,17 @@ let old_r_token = position.reserve_token;
         new_reserve_provider: String,
         new_reserve_token: String,
     ) {
-        let market_perm = Market::give_permission(&perms.market);
-        let liq_perm = Liquidity::give_permission(&perms.liquidity);
-
-        let old_token = copy position.reserve_token;
-        let old_chain = copy position.reserve_chain;
-        let old_provider = copy position.reserve_provider;
+        // Read fields into locals (copy only works on locals, not field paths)
+        let old_token = position.reserve_token;
+        let old_chain = position.reserve_chain;
+        let old_provider = position.reserve_provider;
 
         // Try absorbing accrued interest in the old vault, convert any remainder to the new reserve token
         if (position.accrued_interest > 0) {
             let absorbed = Liquidity::absorb_perp_loss(
-                copy shared, copy old_token, copy old_chain, copy old_provider, position.accrued_interest, liq_perm
+                copy shared, copy old_token, copy old_chain, copy old_provider,
+                position.accrued_interest,
+                Liquidity::give_permission(&perms.liquidity)
             );
             let rem_old = if (position.accrued_interest > absorbed) { position.accrued_interest - absorbed } else { 0 };
             if (rem_old > 0 && old_token != new_reserve_token) {
@@ -1017,7 +1012,8 @@ let old_r_token = position.reserve_token;
                 Market::p_virtual_repay(
                     signer, copy shared, copy user,
                     copy old_token, copy old_chain, copy old_provider,
-                    req_u64, market_perm,
+                    req_u64,
+                    Market::give_permission(&perms.market),
                 );
             };
             position.reserved_amount = 0;
@@ -1025,7 +1021,9 @@ let old_r_token = position.reserve_token;
 
         if (position.leverage_borrowed_amount > 0) {
             Liquidity::remove_perp_leverage_borrow(
-                old_token, old_chain, old_provider, position.leverage_borrowed_amount, liq_perm
+                old_token, old_chain, old_provider,
+                position.leverage_borrowed_amount,
+                Liquidity::give_permission(&perms.liquidity)
             );
             position.leverage_borrowed_amount = 0;
         };
@@ -1048,7 +1046,8 @@ let old_r_token = position.reserve_token;
                 Market::p_virtual_borrow(
                     signer, shared, user,
                     copy new_reserve_token, copy new_reserve_chain, copy new_reserve_provider,
-                    req_u64, market_perm,
+                    req_u64,
+                    Market::give_permission(&perms.market),
                 )
             } else { 0 }
         } else { 0 };
@@ -1056,65 +1055,67 @@ let old_r_token = position.reserve_token;
         position.leverage_borrowed_amount = new_lev_target;
         if (new_lev_target > 0) {
             Liquidity::add_perp_leverage_borrow(
-                new_reserve_token, new_reserve_chain, new_reserve_provider, new_lev_target, liq_perm
+                new_reserve_token, new_reserve_chain, new_reserve_provider, new_lev_target,
+                Liquidity::give_permission(&perms.liquidity)
             );
         };
     }
 
-    fun adjust_same_vault_borrows(
-        signer: &signer,
-        perms: &Permissions,
-        position: &mut Position,
-        shared: String,
-        user: vector<u8>,
-        new_reserved_target: u256,
-        new_lev_target: u256,
-    ) {
-        let market_perm = Market::give_permission(&perms.market);
-        let liq_perm = Liquidity::give_permission(&perms.liquidity);
 
-        if (new_reserved_target > position.reserved_amount) {
-            let delta_u64 = (((new_reserved_target - position.reserved_amount) / SCALE_1E18) as u64);
-            if (delta_u64 > 0) {
-                let actual = Market::p_virtual_borrow(
-                    signer, copy shared, copy user,
-                    copy position.reserve_token, copy position.reserve_chain, copy position.reserve_provider,
-                    delta_u64, market_perm,
-                );
-                position.reserved_amount = position.reserved_amount + actual;
-            };
-        } else if (position.reserved_amount > new_reserved_target) {
-            let delta_u64 = (((position.reserved_amount - new_reserved_target) / SCALE_1E18) as u64);
-            if (delta_u64 > 0) {
-                let actual = Market::p_virtual_repay(
-                    signer, copy shared, copy user,
-                    copy position.reserve_token, copy position.reserve_chain, copy position.reserve_provider,
-                    delta_u64, market_perm,
-                );
-                if (actual >= position.reserved_amount) {
-                    position.reserved_amount = 0;
-                } else {
-                    position.reserved_amount = position.reserved_amount - actual;
-                };
+   fun adjust_same_vault_borrows(
+    signer: &signer,
+    perms: &Permissions,
+    position: &mut Position,
+    shared: String,
+    user: vector<u8>,
+    new_reserved_target: u256,
+    new_lev_target: u256,
+) {
+    let r_token = position.reserve_token;
+    let r_chain = position.reserve_chain;
+    let r_provider = position.reserve_provider;
+
+    if (new_reserved_target > position.reserved_amount) {
+        let delta_u64 = (((new_reserved_target - position.reserved_amount) / SCALE_1E18) as u64);
+        if (delta_u64 > 0) {
+            let actual = Market::p_virtual_borrow(
+                signer, copy shared, copy user,
+                copy r_token, copy r_chain, copy r_provider,
+                delta_u64, Market::give_permission(&perms.market),
+            );
+            position.reserved_amount = position.reserved_amount + actual;
+        };
+    } else if (position.reserved_amount > new_reserved_target) {
+        let delta_u64 = (((position.reserved_amount - new_reserved_target) / SCALE_1E18) as u64);
+        if (delta_u64 > 0) {
+            let actual = Market::p_virtual_repay(
+                signer, copy shared, copy user,
+                copy r_token, copy r_chain, copy r_provider,
+                delta_u64, Market::give_permission(&perms.market),
+            );
+            if (actual >= position.reserved_amount) {
+                position.reserved_amount = 0;
+            } else {
+                position.reserved_amount = position.reserved_amount - actual;
             };
         };
-
-        if (new_lev_target > position.leverage_borrowed_amount) {
-            let delta = new_lev_target - position.leverage_borrowed_amount;
-            Liquidity::add_perp_leverage_borrow(
-                copy position.reserve_token, copy position.reserve_chain, copy position.reserve_provider,
-                delta, liq_perm,
-            );
-            position.leverage_borrowed_amount = new_lev_target;
-        } else if (position.leverage_borrowed_amount > new_lev_target) {
-            let delta = position.leverage_borrowed_amount - new_lev_target;
-            Liquidity::remove_perp_leverage_borrow(
-                copy position.reserve_token, copy position.reserve_chain, copy position.reserve_provider,
-                delta, liq_perm,
-            );
-            position.leverage_borrowed_amount = new_lev_target;
-        };
-    }
+    };
+    if (new_lev_target > position.leverage_borrowed_amount) {
+        let delta = new_lev_target - position.leverage_borrowed_amount;
+        Liquidity::add_perp_leverage_borrow(
+            r_token, r_chain, r_provider,
+            delta, Liquidity::give_permission(&perms.liquidity),
+        );
+        position.leverage_borrowed_amount = new_lev_target;
+    } else if (position.leverage_borrowed_amount > new_lev_target) {
+        let delta = position.leverage_borrowed_amount - new_lev_target;
+        Liquidity::remove_perp_leverage_borrow(
+            r_token, r_chain, r_provider,
+            delta, Liquidity::give_permission(&perms.liquidity),
+        );
+        position.leverage_borrowed_amount = new_lev_target;
+    };
+}
 
     fun accrue_position_interest(position: &mut Position, now: u64) {
         let dt = if (now > position.last_update) { ((now - position.last_update) as u256) } else { 0 };
@@ -1359,7 +1360,7 @@ let old_r_token = position.reserve_token;
 
         let total_interest_res_scaled = position.accrued_interest + compute_pending_interest(position, timestamp::now_seconds());
         let interest_raw = if (position.size > 0 && denom > 0) {
-            let rmeta = TokensMetadata::get_coin_metadata_by_symbol(copy position.reserve_token);
+            let rmeta = TokensMetadata::get_coin_metadata_by_symbol(position.reserve_token);
             let rprice = (TokensMetadata::get_coin_metadata_price(&rmeta) as u256);
             let rdenom = (TokensMetadata::get_coin_metadata_denom(&rmeta) as u256);
             if (rdenom > 0) {
