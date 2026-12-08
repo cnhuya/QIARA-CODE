@@ -14,7 +14,7 @@ module dev::QiaraTokensCoreV99{
     use aptos_framework::account;
     use aptos_framework::object::{Self, Object};
     use std::string::{Self as string, String, utf8};
-
+use dev::QiaraOracleV18::{Self as Oracle};
     use aptos_std::string_utils ::{Self as string_utils};
 
 
@@ -139,53 +139,52 @@ module dev::QiaraTokensCoreV99{
 // === ENTRY FUNCTIONS === //
     public entry fun inits(admin: &signer) {
         // 0. Bitcoin
-        init_token(admin, utf8(b"Bitcoin"), utf8(b"QBTC"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/bitcoin.webp"), 1_231_006_505, utf8(b"0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf"), 1, 21_000_000, 20_049_815, 20_049_815, 1);
+        init_token(admin, utf8(b"Bitcoin"), utf8(b"QBTC"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/bitcoin.webp"), 1_231_006_505, utf8(b"0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf"), 1, 21_000_000, 20_049_815, 20_049_815, 1, 4_659_130_000_000);
 
         // 1. earnAUSD
-        init_token(admin, utf8(b"earnAUSD"), utf8(b"QearnAUSD"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/earnAUSD.webp"), 0, utf8(b"0x00000000eFE302BEAA2b3e6e1b18d08D69a9012a"), 0, 21_460_730, 21_460_730, 21_460_730, 254);
+        init_token(admin, utf8(b"earnAUSD"), utf8(b"QearnAUSD"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/earnAUSD.webp"), 0, utf8(b"0x00000000eFE302BEAA2b3e6e1b18d08D69a9012a"), 0, 21_460_730, 21_460_730, 21_460_730, 254, 99_970_000);
 
         // 2. Aptos
-        init_token(admin, utf8(b"Aptos"), utf8(b"QAPT"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/aptos.webp"), 1_665_532_800, utf8(b"0x1::aptos_coin::AptosCoin"), 1, 2_100_000_000, 832_543_225, 1_204_912_773, 1);
+        init_token(admin, utf8(b"Aptos"), utf8(b"QAPT"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/aptos.webp"), 1_665_532_800, utf8(b"0x1::aptos_coin::AptosCoin"), 1, 2_100_000_000, 832_543_225, 1_204_912_773, 1, 35_880_000);
 
         // 3. USDT
-        init_token(admin, utf8(b"USDT"), utf8(b"QUSDT"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/usdt.webp"), 0, utf8(b"0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"), 0, 184_977_352_465, 184_977_352_465, 184_977_352_465, 255);
+        init_token(admin, utf8(b"USDT"), utf8(b"QUSDT"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/usdt.webp"), 0, utf8(b"0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"), 0, 184_977_352_465, 184_977_352_465, 184_977_352_465, 255, 99_340_000);
 
         // 4. Deepbook
-        init_token(admin, utf8(b"Deepbook"), utf8(b"QDEEP"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/deepbook.webp"), 1_683_072_000, utf8(b"0xdeeb7a4662eec9f2f3def03fb937a663dddaa2e215b8078a284d026b7946c270::deep::DEEP"), 0, 10_000_000_000, 5_469_776_910, 10_000_000_000, 1);
+        init_token(admin, utf8(b"Deepbook"), utf8(b"QDEEP"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/deepbook.webp"), 1_683_072_000, utf8(b"0xdeeb7a4662eec9f2f3def03fb937a663dddaa2e215b8078a284d026b7946c270::deep::DEEP"), 0, 10_000_000_000, 5_469_776_910, 10_000_000_000, 1, 1_010_000);
 
         // 5. JLP
-        init_token(admin, utf8(b"JLP"), utf8(b"QJLP"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/jlp.webp"), 1_700_611_200, utf8(b"27G8MtK7VtTcCHkpASjSDdkWWYfoqT6ggEuKidVJidD4"), 0, 225_851_161, 225_851_161, 225_851_161, 1);
+        init_token(admin, utf8(b"JLP"), utf8(b"QJLP"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/jlp.webp"), 1_700_611_200, utf8(b"27G8MtK7VtTcCHkpASjSDdkWWYfoqT6ggEuKidVJidD4"), 0, 225_851_161, 225_851_161, 225_851_161, 1, 325_000_000);
 
         // 6. USDG
-        init_token(admin, utf8(b"USDG"), utf8(b"QUSDG"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/usdg.webp"), 0, utf8(b"0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"), 0, 3_160_971_119, 3_160_971_119, 3_160_971_119, 254);
+        init_token(admin, utf8(b"USDG"), utf8(b"QUSDG"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/usdg.webp"), 0, utf8(b"0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"), 0, 3_160_971_119, 3_160_971_119, 3_160_971_119, 254, 100_000_000);
 
         // 7. Virtuals
-        init_token(admin, utf8(b"Virtuals"), utf8(b"QVIRTUALS"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/virtuals.webp"), 1_614_556_800, utf8(b"0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b"), 0, 1_000_000_000, 657_085_334, 1_000_000_000, 1);
+        init_token(admin, utf8(b"Virtuals"), utf8(b"QVIRTUALS"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/virtuals.webp"), 1_614_556_800, utf8(b"0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b"), 0, 1_000_000_000, 657_085_334, 1_000_000_000, 1, 26_210_000);
 
         // 8. Sui
-        init_token(admin, utf8(b"Sui"), utf8(b"QSUI"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/sui.webp"), 1_683_062_400, utf8(b"0x0000000000000000000000000000000000000000000000000000000000000002::sui::SUI"), 1, 1_000_000_000, 4_029_196_852, 1_000_000_000, 1);
+        init_token(admin, utf8(b"Sui"), utf8(b"QSUI"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/sui.webp"), 1_683_062_400, utf8(b"0x0000000000000000000000000000000000000000000000000000000000000002::sui::SUI"), 1, 1_000_000_000, 4_029_196_852, 1_000_000_000, 1, 58_650_000);
 
         // 9. Solana
-        init_token(admin, utf8(b"Solana"), utf8(b"QSOL"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/solana.webp"), 1_584_368_940, utf8(b"So11111111111111111111111111111111111111112"), 0, 630_357_702, 582_409_722, 630_357_702, 1);
+        init_token(admin, utf8(b"Solana"), utf8(b"QSOL"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/solana.webp"), 1_584_368_940, utf8(b"So11111111111111111111111111111111111111112"), 0, 630_357_702, 582_409_722, 630_357_702, 1, 5_897_000_000);
 
         // 10. USDC
-        init_token(admin, utf8(b"USDC"), utf8(b"QUSDC"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/usdc.webp"), 0, utf8(b"0xb88339CB7199b77E23DB6E890353E22632Ba630f"), 0, 73_235_696_160, 73_235_696_160, 73_235_696_160, 255);
+        init_token(admin, utf8(b"USDC"), utf8(b"QUSDC"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/usdc.webp"), 0, utf8(b"0xb88339CB7199b77E23DB6E890353E22632Ba630f"), 0, 73_235_696_160, 73_235_696_160, 73_235_696_160, 255, 100_200_000);
 
         // 11. Ethereum
-        init_token(admin, utf8(b"Ethereum"), utf8(b"QETH"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/ethereum.webp"), 1_438_269_983, utf8(b"0x4200000000000000000000000000000000000006"),  1, 120_688_129, 120_688_129, 120_688_129, 1);
+        init_token(admin, utf8(b"Ethereum"), utf8(b"QETH"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/ethereum.webp"), 1_438_269_983, utf8(b"0x4200000000000000000000000000000000000006"), 1, 120_688_129, 120_688_129, 120_688_129, 1, 141_493_000_000);
 
         // 12. Monad
-        init_token(admin, utf8(b"Monad"), utf8(b"QMON"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/monad.webp"), 1_584_316_800, utf8(b"0x3bd359C1119dA7Da1D913D1C4D2B7c461115433A"), 0, 114_166_666_695, 11_825_165_000, 100_682_925_000, 1);
+        init_token(admin, utf8(b"Monad"), utf8(b"QMON"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/monad.webp"), 1_584_316_800, utf8(b"0x3bd359C1119dA7Da1D913D1C4D2B7c461115433A"), 0, 114_166_666_695, 11_825_165_000, 100_682_925_000, 1, 765_300);
 
         // 13. AUSD
-        init_token(admin, utf8(b"AUSD"), utf8(b"QAUSD"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/ausd.webp"), 0, utf8(b"0x00000000eFE302BEAA2b3e6e1b18d08D69a9012a"), 0, 175_036_043, 175_036_043, 175_036_043, 255);
-    
-        // 14. Qiara
-        init_token(admin, utf8(b"Qiara"), utf8(b"QIARA"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/qiara.webp"), 0, utf8(b"0x39dBED3a2bd333467115dE45665cC57F813C4571"), 3,0, 0, 0, 1);   
-       
-        // 15. Burned Qiara
-        init_token(admin, utf8(b"Burned Qiara"), utf8(b"BQIARA"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/burned_qiara.webp"), 0, utf8(b"0x39dBED3a2bd333467115dE45665cC57F813C4571"),0, 0, 0, 0, 1);   
+        init_token(admin, utf8(b"AUSD"), utf8(b"QAUSD"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/ausd.webp"), 0, utf8(b"0x00000000eFE302BEAA2b3e6e1b18d08D69a9012a"), 0, 175_036_043, 175_036_043, 175_036_043, 255, 99_970_000);
 
+        // 14. Qiara
+        init_token(admin, utf8(b"Qiara"), utf8(b"QIARA"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/qiara.webp"), 0, utf8(b"0x39dBED3a2bd333467115dE45665cC57F813C4571"), 3, 0, 0, 0, 1, 10_910_000);
+
+        // 15. Burned Qiara
+        init_token(admin, utf8(b"Burned Qiara"), utf8(b"BQIARA"), utf8(b"https://raw.githubusercontent.com/cnhuya/AEXIS-CDN/main/tokens/burned_qiara.webp"), 0, utf8(b"0x39dBED3a2bd333467115dE45665cC57F813C4571"), 0, 0, 0, 0, 1, 10_910_000);
     }
 
 
@@ -246,7 +245,7 @@ module dev::QiaraTokensCoreV99{
 
 
 
-    public fun init_token(admin: &signer, name: String, symbol: String, icon: String,  creation: u64,oracleID: String, deflation_tier: u8, max_supply: u128, circulating_supply: u128, total_supply: u128, stable: u8, initial_price: u128) acquires Permissions, ManagedFungibleAsset {
+    public fun init_token(admin: &signer, name: String, symbol: String, icon: String,  creation: u64,oracleID: String, deflation_tier: u8, max_supply: u128, circulating_supply: u128, total_supply: u128, stable: u8, initial_price: u128) acquires Permissions {
         assert!(is_admin(signer::address_of(admin)), ERROR_NOT_AUTHORIZED); // 👈 Updated check
         let constructor_ref = &object::create_named_object(admin, bcs::to_bytes(&TokensType::convert_token_nickName_to_name(name)));
         
@@ -294,9 +293,8 @@ module dev::QiaraTokensCoreV99{
         move_to(&metadata_object_signer, ManagedFungibleAsset { transfer_ref, burn_ref, mint_ref });
         TokensMetadata::create_metadata(admin, name, creation, deflation_tier, oracleID, max_supply, circulating_supply, total_supply, stable);
             if (initial_price > 0) {
-        Oracle::set_initial_price(name, initial_price, Oracle::give_permission(&borrow_global<Permissions>(@dev).oracle));
+        Oracle::set_initial_price(name, initial_price, &Oracle::give_permission(&borrow_global<Permissions>(@dev).oracle));
     };
-}
     }
 
 // === PUBLIC FUNCTIONS === //
