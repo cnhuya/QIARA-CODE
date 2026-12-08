@@ -1,4 +1,4 @@
-module dev::QiaraPerpsV90 {
+module dev::QiaraPerpsV91 {
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::vector;
@@ -8,25 +8,25 @@ module dev::QiaraPerpsV90 {
     use aptos_std::simple_map::{Self as map, SimpleMap as Map};
     use aptos_framework::account;
 
-    use dev::QiaraMarginV98::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRanksV98::{Self as Ranks, Access as RanksAccess};
+    use dev::QiaraMarginV99::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRanksV99::{Self as Ranks, Access as RanksAccess};
     use event::QiaraEventV1::{Self as Event};
-    use dev::QiaraTokensMetadataV98::{Self as TokensMetadata, Access as TokensMetadataAccess};
+    use dev::QiaraTokensMetadataV99::{Self as TokensMetadata, Access as TokensMetadataAccess};
 
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
-    use dev::QiaraVaultsV122::{Self as Market, Access as MarketAccess};
-    use dev::QiaraLiquidityV121::{Self as Liquidity, Access as LiquidityAccess};
+    use dev::QiaraVaultsV123::{Self as Market, Access as MarketAccess};
+    use dev::QiaraLiquidityV122::{Self as Liquidity, Access as LiquidityAccess};
 
     use dev::QiaraOracleV18::{Self as Oracle, Access as OracleAccess};
 
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraCapabilitiesV26::{Self as capabilities};
 
-    use dev::QiaraChainTypesV98::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV98::{Self as TokensTypes};
+    use dev::QiaraChainTypesV99::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV99::{Self as TokensTypes};
 
     use dev::QiaraGasV16::{Self as Gas, Access as GasAccess};
-    use dev::QiaraPerpsOrdersV90::{Self as Orders};
+    use dev::QiaraPerpsOrdersV91::{Self as Orders};
 
 // === ERRORS === //
     const ERROR_NOT_ADMIN: u64 = 1;

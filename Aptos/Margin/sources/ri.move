@@ -1,11 +1,11 @@
-module dev::QiaraRIV98{
+module dev::QiaraRIV99{
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::vector;
     use std::table::{Self, Table};
 
-    use dev::QiaraTokenTypesV98::{Self as TokensType};
-    use dev::QiaraChainTypesV98::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV99::{Self as TokensType};
+    use dev::QiaraChainTypesV99::{Self as ChainTypes};
 
 // === ERRORS === //
     const ERROR_NOT_ADMIN: u64 = 1;

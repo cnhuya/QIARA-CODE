@@ -1,4 +1,4 @@
-module dev::QiaraTokensCoreV98{
+module dev::QiaraTokensCoreV99{
     use std::signer;
     use std::option;
     use std::vector;
@@ -19,20 +19,20 @@ module dev::QiaraTokensCoreV98{
 
 
     use dev::QiaraMathV4::{Self as Math};
-    use dev::QiaraTokensMetadataV98::{Self as TokensMetadata};
-    use dev::QiaraTokensOmnichainV98::{Self as TokensOmnichain, Access as TokensOmnichainAccess};
-    use dev::QiaraTokensTiersV98::{Self as TokensTiers};
-    use dev::QiaraTokensQiaraV98::{Self as TokensQiara,  Access as TokensQiaraAccess};
+    use dev::QiaraTokensMetadataV99::{Self as TokensMetadata};
+    use dev::QiaraTokensOmnichainV99::{Self as TokensOmnichain, Access as TokensOmnichainAccess};
+    use dev::QiaraTokensTiersV99::{Self as TokensTiers};
+    use dev::QiaraTokensQiaraV99::{Self as TokensQiara,  Access as TokensQiaraAccess};
     use dev::QiaraNonceV4::{Self as Nonce, Access as NonceAccess};
 
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
 
     use event::QiaraEventV1::{Self as Event};
-    use dev::QiaraStoragesV98::{Self as Storages};
+    use dev::QiaraStoragesV99::{Self as Storages};
 
-    use dev::QiaraChainTypesV98::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV98::{Self as TokensType};
-    use dev::QiaraProviderTypesV98::{Self as ProviderTypes};
+    use dev::QiaraChainTypesV99::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV99::{Self as TokensType};
+    use dev::QiaraProviderTypesV99::{Self as ProviderTypes};
 
     const ADMIN: address = @dev;
 
@@ -68,6 +68,7 @@ module dev::QiaraTokensCoreV98{
         tokens_omnichain_access: TokensOmnichainAccess,
         tokens_qiara_access: TokensQiaraAccess,
         shared_access: Shared::Access,
+        oracle: Oracle::Access,
     }
 
     struct ManagedFungibleAsset has key {
@@ -131,7 +132,7 @@ module dev::QiaraTokensCoreV98{
     fun init_module(admin: &signer){
 
         if (!exists<Permissions>(@dev)) {
-            move_to(admin, Permissions { shared_access: Shared::give_access(admin), tokens_omnichain_access: TokensOmnichain::give_access(admin), tokens_qiara_access: TokensQiara::give_access(admin)});
+            move_to(admin, Permissions { shared_access: Shared::give_access(admin), tokens_omnichain_access: TokensOmnichain::give_access(admin), tokens_qiara_access: TokensQiara::give_access(admin), oracle: Oracle::give_access(admin) });
         };
     }
 
@@ -245,7 +246,7 @@ module dev::QiaraTokensCoreV98{
 
 
 
-    public fun init_token(admin: &signer, name: String, symbol: String, icon: String,  creation: u64,oracleID: String, deflation_tier: u8, max_supply: u128, circulating_supply: u128, total_supply: u128, stable: u8) {
+    public fun init_token(admin: &signer, name: String, symbol: String, icon: String,  creation: u64,oracleID: String, deflation_tier: u8, max_supply: u128, circulating_supply: u128, total_supply: u128, stable: u8, initial_price: u128) acquires Permissions, ManagedFungibleAsset {
         assert!(is_admin(signer::address_of(admin)), ERROR_NOT_AUTHORIZED); // 👈 Updated check
         let constructor_ref = &object::create_named_object(admin, bcs::to_bytes(&TokensType::convert_token_nickName_to_name(name)));
         
@@ -274,12 +275,12 @@ module dev::QiaraTokensCoreV98{
 
         let deposit = function_info::new_function_info(
             admin,
-            string::utf8(b"QiaraTokensCoreV98"),
+            string::utf8(b"QiaraTokensCoreV99"),
             string::utf8(b"c_deposit"),
         );
         let withdraw = function_info::new_function_info(
             admin,
-            string::utf8(b"QiaraTokensCoreV98"),
+            string::utf8(b"QiaraTokensCoreV99"),
             string::utf8(b"c_withdraw"),
         );
    
@@ -292,6 +293,10 @@ module dev::QiaraTokensCoreV98{
    
         move_to(&metadata_object_signer, ManagedFungibleAsset { transfer_ref, burn_ref, mint_ref });
         TokensMetadata::create_metadata(admin, name, creation, deflation_tier, oracleID, max_supply, circulating_supply, total_supply, stable);
+            if (initial_price > 0) {
+        Oracle::set_initial_price(name, initial_price, Oracle::give_permission(&borrow_global<Permissions>(@dev).oracle));
+    };
+}
     }
 
 // === PUBLIC FUNCTIONS === //

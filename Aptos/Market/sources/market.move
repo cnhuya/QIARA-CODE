@@ -1,4 +1,4 @@
-module dev::QiaraVaultsV122 {
+module dev::QiaraVaultsV123 {
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::timestamp;
@@ -18,22 +18,22 @@ module dev::QiaraVaultsV122 {
     use aptos_framework::coin;
     use aptos_framework::aptos_coin::AptosCoin;
 
-    use dev::QiaraTokensCoreV98::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
-    use dev::QiaraTokensOmnichainV98::{Self as TokensOmnichain};
-    use dev::QiaraTokensMetadataV98::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
-    use dev::QiaraTokensTiersV98::{Self as TokensTiers};
-    use dev::QiaraWrapperGateV98::{Self as WrapperGate};
+    use dev::QiaraTokensCoreV99::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
+    use dev::QiaraTokensOmnichainV99::{Self as TokensOmnichain};
+    use dev::QiaraTokensMetadataV99::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
+    use dev::QiaraTokensTiersV99::{Self as TokensTiers};
+    use dev::QiaraWrapperGateV99::{Self as WrapperGate};
 
 use dev::QiaraOracleV18::{Self as Oracle, Access as OracleAccess};
 
-    use dev::QiaraMarginV98::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRanksV98::{Self as Points, Access as PointsAccess};
-    use dev::QiaraRIV98::{Self as RI};
-    use dev::QiaraBurnedQiaraV98::{Self as BurnedQiara};
+    use dev::QiaraMarginV99::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRanksV99::{Self as Points, Access as PointsAccess};
+    use dev::QiaraRIV99::{Self as RI};
+    use dev::QiaraBurnedQiaraV99::{Self as BurnedQiara};
 
-    use dev::QiaraTokenTypesV98::{Self as TokensTypes};
-    use dev::QiaraChainTypesV98::{Self as ChainTypes};
-    use dev::QiaraProviderTypesV98::{Self as ProviderTypes};
+    use dev::QiaraTokenTypesV99::{Self as TokensTypes};
+    use dev::QiaraChainTypesV99::{Self as ChainTypes};
+    use dev::QiaraProviderTypesV99::{Self as ProviderTypes};
 
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraCapabilitiesV26::{Self as capabilities};
@@ -42,8 +42,8 @@ use dev::QiaraOracleV18::{Self as Oracle, Access as OracleAccess};
 
     use dev::QiaraGasV16::{Self as Gas, Access as GasAccess};
 
-    use dev::QiaraLiquidityV121::{Self as Liquidity, Access as LiquidityAccess};
-    use dev::QiaraTokenVaultsV121::{Self as TokenVaults, Access as TokenVaultsAccess};
+    use dev::QiaraLiquidityV122::{Self as Liquidity, Access as LiquidityAccess};
+    use dev::QiaraTokenVaultsV122::{Self as TokenVaults, Access as TokenVaultsAccess};
 
     use dev::QiaraGenesisV4::{Self as Genesis};
     use dev::QiaraNonceV4::{Self as Nonce};
