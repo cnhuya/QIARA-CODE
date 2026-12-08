@@ -1,4 +1,4 @@
-module dev::QiaraPerpsOrdersV91 {
+module dev::QiaraPerpsOrdersV92 {
     use std::signer;
     use std::string::{Self, String, utf8};
     use aptos_std::table::{Self, Table};

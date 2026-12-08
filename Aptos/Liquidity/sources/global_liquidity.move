@@ -1,4 +1,4 @@
-module dev::QiaraLiquidityV122 {
+module dev::QiaraLiquidityV124 {
     use std::signer;
     use std::timestamp;
     use std::vector;
@@ -14,17 +14,17 @@ module dev::QiaraLiquidityV122 {
     use aptos_framework::account;
     use aptos_framework::from_bcs;
 
-    use dev::QiaraTokensMetadataV99::{Self as TokensMetadata};
-    use dev::QiaraTokensCoreV99::{Self as TokensCore, Access as TokensCoreAccess};
-    use dev::QiaraTokensTiersV99::{Self as TokensTiers};
+    use dev::QiaraTokensMetadataV100::{Self as TokensMetadata};
+    use dev::QiaraTokensCoreV100::{Self as TokensCore, Access as TokensCoreAccess};
+    use dev::QiaraTokensTiersV100::{Self as TokensTiers};
 
-    use dev::QiaraMarginV99::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRanksV99::{Self as Points, Access as PointsAccess};
-    use dev::QiaraBurnedQiaraV99::{Self as BurnedQiara, Access as BurnedQiaraAccess};
+    use dev::QiaraMarginV100::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRanksV100::{Self as Points, Access as PointsAccess};
+    use dev::QiaraBurnedQiaraV100::{Self as BurnedQiara, Access as BurnedQiaraAccess};
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
-    use dev::QiaraChainTypesV99::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV99::{Self as TokensType};
-    use dev::QiaraProviderTypesV99::{Self as ProviderTypes};
+    use dev::QiaraChainTypesV100::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV100::{Self as TokensType};
+    use dev::QiaraProviderTypesV100::{Self as ProviderTypes};
     use dev::QiaraStorageV26::{Self as storage};
 
 // === ERRORS === //
@@ -1507,7 +1507,7 @@ Margin::p_remove_perp_debt(
             let lp_seed = *String::bytes(&token);
             vector::append(&mut lp_seed, *String::bytes(&chain));
             vector::append(&mut lp_seed, *String::bytes(&provider));
-            vector::append(&mut lp_seed, b"-V122-LP");
+            vector::append(&mut lp_seed, b"-V124-LP");
 
             let lp_constructor_ref = object::create_named_object(admin, lp_seed);
             let lp_object_signer = object::generate_signer(&lp_constructor_ref);

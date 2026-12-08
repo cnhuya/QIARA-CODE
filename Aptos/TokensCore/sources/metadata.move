@@ -1,4 +1,4 @@
-module dev::QiaraTokensMetadataV99{
+module dev::QiaraTokensMetadataV100{
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::vector;
@@ -12,8 +12,8 @@ module dev::QiaraTokensMetadataV99{
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraMathV4::{Self as Math};
 
-    use dev::QiaraTokensTiersV99::{Self as tier};
-    use dev::QiaraTokenTypesV99::{Self as TokensType, TokenChainData};
+    use dev::QiaraTokensTiersV100::{Self as tier};
+    use dev::QiaraTokenTypesV100::{Self as TokensType, TokenChainData};
     use dev::QiaraOracleV18::{Self as oracle, Access as OracleAccess};
 
 // === ERRORS === //
@@ -622,7 +622,7 @@ public entry fun create_metadata(
         while (len > 0) {
             let metadat = vector::borrow(&vault_list.list, len - 1);
             if (metadat.symbol == res) {
-                // In QiaraTokensMetadataV99::get_coin_metadata_by_symbol:
+                // In QiaraTokensMetadataV100::get_coin_metadata_by_symbol:
                 let (_, price_decimals) = oracle::get_raw_price(metadat.oracleID);
                 price = (oracle::viewPrice(metadat.symbol) as u64);
                 denom = Math::pow10_u256((price_decimals as u8));
