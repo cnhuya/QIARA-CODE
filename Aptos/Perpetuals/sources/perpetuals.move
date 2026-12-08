@@ -15,7 +15,9 @@ module dev::QiaraPerpsV90 {
 
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
     use dev::QiaraVaultsV122::{Self as Market, Access as MarketAccess};
-    use dev::QiaraLiquidityV120::{Self as Liquidity, Access as LiquidityAccess};
+    use dev::QiaraLiquidityV121::{Self as Liquidity, Access as LiquidityAccess};
+
+    use dev::QiaraOracleV18::{Self as Oracle, Access as OracleAccess};
 
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraCapabilitiesV26::{Self as capabilities};

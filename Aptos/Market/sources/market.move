@@ -24,6 +24,8 @@ module dev::QiaraVaultsV122 {
     use dev::QiaraTokensTiersV98::{Self as TokensTiers};
     use dev::QiaraWrapperGateV98::{Self as WrapperGate};
 
+use dev::QiaraOracleV18::{Self as Oracle, Access as OracleAccess};
+
     use dev::QiaraMarginV98::{Self as Margin, Access as MarginAccess};
     use dev::QiaraRanksV98::{Self as Points, Access as PointsAccess};
     use dev::QiaraRIV98::{Self as RI};
@@ -40,8 +42,8 @@ module dev::QiaraVaultsV122 {
 
     use dev::QiaraGasV16::{Self as Gas, Access as GasAccess};
 
-    use dev::QiaraLiquidityV120::{Self as Liquidity, Access as LiquidityAccess};
-    use dev::QiaraTokenVaultsV120::{Self as TokenVaults, Access as TokenVaultsAccess};
+    use dev::QiaraLiquidityV121::{Self as Liquidity, Access as LiquidityAccess};
+    use dev::QiaraTokenVaultsV121::{Self as TokenVaults, Access as TokenVaultsAccess};
 
     use dev::QiaraGenesisV4::{Self as Genesis};
     use dev::QiaraNonceV4::{Self as Nonce};

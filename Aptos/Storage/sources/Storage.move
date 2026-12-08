@@ -235,7 +235,12 @@ module dev::QiaraStorageV26{
         register_constant<u64>(admin, utf8(b"QiaraOracle"), utf8(b"COMMITTEE_POOL_SIZE"), 3, true, false, ); // 3
         register_constant<u64>(admin, utf8(b"QiaraOracle"), utf8(b"MAX_CLAMP_PRICE_STEP"), 1_000_000, true, false, ); // 1%
         register_constant<u64>(admin, utf8(b"QiaraOracle"), utf8(b"ORACLE_PULL_REQUEST_APTOS_FEE"), 10_000, true, false, ); // 0.0001 APT per asset per quorum signer
-
+        register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"BASE_PROFIT_FEE_RATE"), 100_000 , true, false, ); // 0.1%
+        register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"ZOMBIE_GRACE_SECONDS"), 604_800 , true, false, ); // 7 days
+        register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"ZOMBIE_BANKRUPTCY_THRESHOLD_BPS"), 95_000_000 , true, false, ); // 95%
+        register_constant<u64>(admin, utf8(b"QiaraLiquidity"), utf8(b"PERP_DEBT_GRACE_SECONDS"), 604_800 , true, false, ); // 7 days
+        register_constant<u64>(admin, utf8(b"QiaraLiquidity"), utf8(b"PERP_LIQUIDATION_THRESHOLD_BPS"), 80_000_000 , true, false, ); // 80%
+        register_constant<u64>(admin, utf8(b"QiaraLiquidity"), utf8(b"PERP_LIQUIDATION_BONUS_BPS"), 5_000_000 , true, false, ); // 5%
     }
 
     public entry fun more3(admin: &signer) acquires ConstantDatabase, KeyRegistry, ConstantCounter {
@@ -245,7 +250,14 @@ module dev::QiaraStorageV26{
 //register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"PROFIT_FEE"), 10_000, true,  false, ); // 0.01%
  //register_constant<u64>(admin, utf8(b"QiaraGas"), utf8(b"MINIMUM_PERP_RESERVE_RATIO"), 50_000, true,  true, ); // 0.05x
   //register_constant<u64>(admin, utf8(b"QiaraGas"), utf8(b"MAX_RESERVE_HISTORY"), 5, true,  true, ); // 5 ENTRIES
-  register_constant<u64>(admin, utf8(b"QiaraOracle"), utf8(b"ORACLE_PULL_REQUEST_APTOS_FEE"), 10_000, true, false, ); // 0.0001 APT per asset per quorum signer
+  //register_constant<u64>(admin, utf8(b"QiaraOracle"), utf8(b"ORACLE_PULL_REQUEST_APTOS_FEE"), 10_000, true, false, ); // 0.0001 APT per asset per quorum signer
+
+  register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"BASE_PROFIT_FEE_RATE"), 100_000 , true, false, ); // 0.1%
+  register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"ZOMBIE_GRACE_SECONDS"), 604_800 , true, false, ); // 7 days
+  register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"ZOMBIE_BANKRUPTCY_THRESHOLD_BPS"), 95_000_000 , true, false, ); // 95%
+  register_constant<u64>(admin, utf8(b"QiaraLiquidity"), utf8(b"PERP_DEBT_GRACE_SECONDS"), 604_800 , true, false, ); // 7 days
+  register_constant<u64>(admin, utf8(b"QiaraLiquidity"), utf8(b"PERP_LIQUIDATION_THRESHOLD_BPS"), 80_000_000 , true, false, ); // 80%
+  register_constant<u64>(admin, utf8(b"QiaraLiquidity"), utf8(b"PERP_LIQUIDATION_BONUS_BPS"), 5_000_000 , true, false, ); // 5%
 //change_constant_safe<u64>(admin, utf8(b"QiaraPerps"), utf8(b"PROFIT_FEE"), 10_000 ); // 0.1%  
  //storage::expect_u64(storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"ORACLE_PULL_REQUEST_APTOS_FEE")))
         //change_constant(admin, utf8(b"QiaraOracle"), utf8(b"ROUND_DURATION_MILISECONDS"), bc::to_bytes(&3000), ); // 0.1%  

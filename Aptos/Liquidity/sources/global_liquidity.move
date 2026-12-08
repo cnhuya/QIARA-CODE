@@ -1,4 +1,4 @@
-module dev::QiaraLiquidityV120 {
+module dev::QiaraLiquidityV121 {
     use std::signer;
     use std::timestamp;
     use std::vector;
@@ -486,19 +486,29 @@ module dev::QiaraLiquidityV120 {
         fungible_asset::deposit(liq_lp_store, seized_lp_fa);
 
         let margin_perm = Margin::give_permission(&perms.margin);
-        Margin::p_remove_deposit(target_shared, collateral_token, collateral_chain, collateral_provider, actual_seized_coll_scaled, margin_perm);
-        Margin::p_add_deposit(liquidator_shared, collateral_token, collateral_chain, collateral_provider, actual_seized_coll_scaled, margin_perm);
+        Margin::p_remove_deposit(
+            target_shared, collateral_token, collateral_chain, collateral_provider,
+            actual_seized_coll_scaled, Margin::give_permission(&perms.margin)
+        );
+        Margin::p_add_deposit(
+            liquidator_shared, collateral_token, collateral_chain, collateral_provider,
+            actual_seized_coll_scaled, Margin::give_permission(&perms.margin)
+        );
 
-        // 3. Clear target_shared's perp_debt
-        let debt_u64 = ((debt_scaled / SCALE_1E18) as u64);
-        let clear_scaled = if (repay_u64 >= debt_u64 && actual_repay_scaled >= debt_scaled) {
-            debt_scaled
-        } else if (repay_u64 >= debt_u64 && (debt_scaled - actual_repay_scaled) < SCALE_1E18) {
-            debt_scaled
-        } else {
-            actual_repay_scaled
-        };
-        Margin::p_remove_perp_debt(target_shared, debt_token, debt_chain, debt_provider, clear_scaled, margin_perm);
+
+// 3. Clear target_shared's perp_debt
+let debt_u64 = ((debt_scaled / SCALE_1E18) as u64);
+let clear_scaled = if (repay_u64 >= debt_u64 && actual_repay_scaled >= debt_scaled) {
+    debt_scaled
+} else if (repay_u64 >= debt_u64 && (debt_scaled - actual_repay_scaled) < SCALE_1E18) {
+    debt_scaled
+} else {
+    actual_repay_scaled
+};
+Margin::p_remove_perp_debt(
+    target_shared, debt_token, debt_chain, debt_provider,
+    clear_scaled, Margin::give_permission(&perms.margin)
+);
     }
 
 // === PERMISSIONED VAULT OPERATIONS === //
@@ -1056,24 +1066,30 @@ module dev::QiaraLiquidityV120 {
     }
 
     #[view]
-    public fun return_raw_vault(token: String, chain: String, provider: String): (u256, u256, u256, u256, u256, u256, u256, u256, u256, u256, u64) acquires GlobalVault {
+    public fun return_raw_vault(token: String, chain: String, provider: String): (
+        u256, u256, u256, u256, u256, u256, u256, u256, u256, u256, u64,
+        u256, u256, u256
+    ) acquires GlobalVault {
         let vault = find_vault_ro(borrow_global<GlobalVault>(@dev), &token, &chain, &provider);
         let total_supply = vault.total_deposited + vault.virtual_deposited;
         let total_debt = vault.total_borrowed + vault.virtual_borrowed;
         let liquidity = if (total_supply > total_debt) { total_supply - total_debt } else { 0 };
 
         (
-            liquidity,
-            vault.total_borrowed,
-            vault.total_deposited,
-            vault.total_staked,
-            vault.total_native_accumulated_rewards,
-            vault.total_accumulated_interest,
-            vault.virtual_borrowed,
-            vault.virtual_deposited,
-            vault.total_shares,
-            vault.total_staked_locked_fee,
-            vault.last_update
+            liquidity,                                  // 1
+            vault.total_borrowed,                       // 2
+            vault.total_deposited,                      // 3
+            vault.total_staked,                         // 4
+            vault.total_native_accumulated_rewards,     // 5
+            vault.total_accumulated_interest,           // 6
+            vault.virtual_borrowed,                     // 7
+            vault.virtual_deposited,                    // 8
+            vault.total_shares,                         // 9
+            vault.total_staked_locked_fee,              // 10
+            vault.last_update,                          // 11 (u64)
+            vault.total_perp_leverage_borrowed,         // 12
+            vault.total_trader_profit_paid,             // 13
+            vault.total_trader_loss_captured            // 14
         )
     }
 
@@ -1491,7 +1507,7 @@ module dev::QiaraLiquidityV120 {
             let lp_seed = *String::bytes(&token);
             vector::append(&mut lp_seed, *String::bytes(&chain));
             vector::append(&mut lp_seed, *String::bytes(&provider));
-            vector::append(&mut lp_seed, b"-V120-LP");
+            vector::append(&mut lp_seed, b"-V121-LP");
 
             let lp_constructor_ref = object::create_named_object(admin, lp_seed);
             let lp_object_signer = object::generate_signer(&lp_constructor_ref);
