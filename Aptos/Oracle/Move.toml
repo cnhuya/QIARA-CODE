@@ -1,5 +1,5 @@
 [package]
-name = "QiaraOracleV17"
+name = "QiaraOracleV18"
 version = "1.0.0"
 authors = []
 
@@ -12,15 +12,12 @@ event           = "0xe97f40d139c4e86c610236ab5eb8801222755c13b70d78c74ec91d89b3b
 
 [dev-addresses]
 
-[dependencies.AptosFramework]
-git    = "https://github.com/aptos-labs/aptos-core.git"
-rev    = "testnet"
-subdir = "aptos-move/framework/aptos-framework"
-
 [dependencies.AptosStdlib]
-git    = "https://github.com/aptos-labs/aptos-core.git"
-rev    = "testnet"
-subdir = "aptos-move/framework/aptos-stdlib"
+local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-stdlib"
+
+[dependencies.AptosFramework]
+local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-framework"
+    subdir = "aptos-move/framework/aptos-framework"
 
 [dependencies.QiaraEventV1]
 git    = "https://github.com/cnhuya/QIARA-CODE.git"

@@ -18,7 +18,7 @@
    [dependencies.AptosFramework]
    local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-framework"
 
-    [dependencies.QiaraOracleV17]
+    [dependencies.QiaraOracleV18]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/oracle'

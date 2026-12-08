@@ -1,12 +1,12 @@
-module dev::QiaraRanksV97{
+module dev::QiaraRanksV98{
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::vector;
     use std::timestamp;
     use std::table::{Self, Table};
     use aptos_std::math128::{Self as math128};
-    use dev::QiaraTokenTypesV97::{Self as TokensType};
-    use dev::QiaraChainTypesV97::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV98::{Self as TokensType};
+    use dev::QiaraChainTypesV98::{Self as ChainTypes};
     use aptos_std::simple_map::{Self as map, SimpleMap as Map};
     use dev::QiaraStorageV26::{Self as storage};
 

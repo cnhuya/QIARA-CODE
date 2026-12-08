@@ -1,50 +1,49 @@
-module dev::QiaraLiquidityV119 {
+module dev::QiaraLiquidityV120 {
     use std::signer;
     use std::timestamp;
-    use std::vector;    
+    use std::vector;
     use std::bcs;
     use std::string::{Self as String, String, utf8};
     use std::table::{Self as table, Table};
     use aptos_std::simple_map::{Self as map, SimpleMap as Map};
     use aptos_std::string_utils::{Self as string_utils};
-    use aptos_framework::fungible_asset::{Self, MintRef, TransferRef, BurnRef, Metadata, FungibleAsset, FungibleStore};
+    use aptos_framework::fungible_asset::{Self, MintRef, BurnRef, Metadata, FungibleAsset, FungibleStore};
     use aptos_framework::dispatchable_fungible_asset;
     use aptos_framework::primary_fungible_store;
     use aptos_framework::object::{Self, Object};
     use aptos_framework::account;
     use aptos_framework::from_bcs;
 
+    use dev::QiaraTokensMetadataV98::{Self as TokensMetadata};
+    use dev::QiaraTokensCoreV98::{Self as TokensCore, Access as TokensCoreAccess};
+    use dev::QiaraTokensTiersV98::{Self as TokensTiers};
 
-    use dev::QiaraTokensMetadataV97::{Self as TokensMetadata};
-    use dev::QiaraTokensCoreV97::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
-    use dev::QiaraTokensTiersV97::{Self as TokensTiers};
-
-
-
-    use dev::QiaraMarginV97::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRanksV97::{Self as Points, Access as PointsAccess};
-    use dev::QiaraBurnedQiaraV97::{Self as BurnedQiara, Access as BurnedQiaraAccess};
+    use dev::QiaraMarginV98::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRanksV98::{Self as Points, Access as PointsAccess};
+    use dev::QiaraBurnedQiaraV98::{Self as BurnedQiara, Access as BurnedQiaraAccess};
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
-    use dev::QiaraChainTypesV97::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV97::{Self as TokensType};
-    use dev::QiaraProviderTypesV97::{Self as ProviderTypes};
-    use dev::QiaraGenesisV4::{Self as Genesis};
+    use dev::QiaraChainTypesV98::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV98::{Self as TokensType};
+    use dev::QiaraProviderTypesV98::{Self as ProviderTypes};
+    use dev::QiaraStorageV26::{Self as storage};
 
 // === ERRORS === //
     const ERROR_NOT_ADMIN: u64 = 1;
     const ERROR_WITHDRAW_LIMIT_EXCEEDED: u64 = 2;
-    const ERROR_EPOCH_MUST_BE_HIGHER_THAN_CURRENT: u64 = 3;
-    const ERROR_EPOCH_MUST_BE_HIGHER_THAN_STARTING_EPOCH: u64 = 4;
     const ERROR_DURATION_MUST_BE_GREATER_THAN_ZERO: u64 = 5;
     const ERROR_INSUFFICIENT_BALANCE: u64 = 6;
-    const ERROR_INVALID_LP_TOKEN: u64 = 7;
     const ERROR_WEIGHTS_MUST_ADD_TO_100: u64 = 8;
     const ERROR_VAULT_ALREADY_EXISTS: u64 = 9;
     const ERROR_VAULT_DOES_NOT_EXIST: u64 = 10;
+    const ERROR_PENDING_PERP_DEBT: u64 = 11;
+    const ERROR_NO_PERP_DEBT: u64 = 12;
+    const ERROR_LIQUIDATION_NOT_ELIGIBLE: u64 = 13;
     const ERROR_USER_INSUFFICIENT_LP_SHARES: u64 = 1001;
     const ERROR_VAULT_INSUFFICIENT_LIQUIDITY: u64 = 1002;
 
     const ADMIN: address = @dev;
+    const SCALE_1E18: u256 = 1_000_000_000_000_000_000;
+    const RATE_SCALE_1E8: u256 = 100_000_000;
 
     fun is_admin(caller: address): bool {
         let dao_address = account::create_resource_address(&@dev, b"QiaraDAO");
@@ -60,7 +59,7 @@ module dev::QiaraLiquidityV119 {
         Access {}
     }
 
-    public fun give_permission(access: &Access): Permission {
+    public fun give_permission(_access: &Access): Permission {
         Permission {}
     }
 
@@ -73,7 +72,7 @@ module dev::QiaraLiquidityV119 {
     }
 
 // === STRUCTS === //
-     struct WithdrawTracker has key, store, copy, drop {
+    struct WithdrawTracker has key, store, copy, drop {
         day: u16,
         amount: u256,
         limit: u256,
@@ -81,14 +80,14 @@ module dev::QiaraLiquidityV119 {
 
     struct Incentive has key, store, copy, drop {
         deployer: address,
-        total_amount: u256,       
-        reward_rate: u256,        // Virtual credits distributed per second globally
-        deposit_weight: u256,     // Split weight for Lenders (scaled by 1e8, e.g. 70_000_000 = 70%)
-        borrow_weight: u256,      // Split weight for Borrowers (scaled by 1e8, e.g. 30_000_000 = 30%)
-        period_finish: u64,       
-        last_update_time: u64,    
-        deposit_index: u128,      // Global reward-per-share accumulator for Lenders
-        borrow_index: u128,       // Global reward-per-debt accumulator for Borrowers
+        total_amount: u256,
+        reward_rate: u256,
+        deposit_weight: u256,
+        borrow_weight: u256,
+        period_finish: u64,
+        last_update_time: u64,
+        deposit_index: u128,
+        borrow_index: u128,
     }
 
     struct Vault has key, store, copy, drop {
@@ -99,11 +98,11 @@ module dev::QiaraLiquidityV119 {
         total_native_accumulated_rewards: u256,
         total_accumulated_interest: u256,
         total_staked_locked_fee: u256,
-        virtual_borrowed: u256,
+        virtual_borrowed: u256,              // Liquidity reserve from perps (affects utilization)
         virtual_deposited: u256,
-        // 🟢 NEW — audit-only, NOT in get_total_assets() / NOT in the redeem ratio
-        total_trader_profit_paid: u256,    // cumulative profit paid out to winning traders
-        total_trader_loss_captured: u256,  // cumulative loss captured for LPs
+        total_perp_leverage_borrowed: u256,  // Leverage-weighted perp notional (does NOT affect utilization)
+        total_trader_profit_paid: u256,      // Cumulative net perp profits paid in LP shares
+        total_trader_loss_captured: u256,    // Cumulative perp losses absorbed from losing traders / repayments
         storage: Object<FungibleStore>,
         raw_storage: Object<FungibleStore>,
         incentive: Incentive,
@@ -113,36 +112,33 @@ module dev::QiaraLiquidityV119 {
 
     struct FullVault has key, store, copy, drop {
         vault: Vault,
-        data: Data
+        data: Data,
     }
 
     struct Data has key, store, copy, drop {
         utilization: u256,
         qiara_native_apr: u256,
         final_lend_rate: u256,
-        final_borrow_rate: u256
+        final_borrow_rate: u256,
     }
 
     struct GlobalVault has key {
-        //  token, chain, provider
         balances: Table<String, Map<String, Map<String, Vault>>>,
     }
 
-    // === LP Token Capability Storage === //
     struct LPCapabilities has store {
         mint_ref: MintRef,
         burn_ref: BurnRef,
         lp_metadata: Object<Metadata>,
-        vault_extend_ref: object::ExtendRef, // 🟢 Stores vault signer capability
+        vault_extend_ref: object::ExtendRef,
     }
 
     struct GlobalLPCapabilities has key {
-        // Key: unique Vault resource address
         caps: Table<address, LPCapabilities>,
     }
 
 // === INIT === //
-    fun init_module(admin: &signer){
+    fun init_module(admin: &signer) {
         if (!exists<GlobalVault>(@dev)) {
             move_to(admin, GlobalVault { balances: table::new<String, Map<String, Map<String, Vault>>>() });
         };
@@ -150,32 +146,67 @@ module dev::QiaraLiquidityV119 {
             move_to(admin, GlobalLPCapabilities { caps: table::new<address, LPCapabilities>() });
         };
         if (!exists<Permissions>(@dev)) {
-            move_to(admin, Permissions {shared_access: Shared::give_access(admin), margin: Margin::give_access(admin), points: Points::give_access(admin), tokens_core: TokensCore::give_access(admin), burned_qiara: BurnedQiara::give_access(admin)});
+            move_to(admin, Permissions {
+                shared_access: Shared::give_access(admin),
+                margin: Margin::give_access(admin),
+                points: Points::give_access(admin),
+                tokens_core: TokensCore::give_access(admin),
+                burned_qiara: BurnedQiara::give_access(admin),
+            });
         };
 
         initialize_all_registered_vaults(admin);
     }
 
-// === ENTRY FUN === //
-    fun tttta(number: u64){
-        abort(number);
-    }
-
-    fun non_user_storage_helper<T: key>(signer: &signer, obj: &Object<T>): String{
+// === HELPERS === //
+    fun non_user_storage_helper<T: key>(signer: &signer, obj: &Object<T>): String {
         let storage_address_bytes = string_utils::to_string(&object::object_address(obj));
-            if(!Shared::assert_shared_storage((storage_address_bytes))){
-                Shared::create_non_user_shared_storage(signer, (storage_address_bytes));
-            };
-        return (storage_address_bytes)
+        if (!Shared::assert_shared_storage(storage_address_bytes)) {
+            Shared::create_non_user_shared_storage(signer, storage_address_bytes);
+        };
+        storage_address_bytes
     }
 
-/// 🟢 Initialize a single vault on-demand (Callable by @dev or via Governance Proposal)
-    public entry fun initialize_vault(admin: &signer,token: String,chain: String,provider: String) acquires GlobalVault, GlobalLPCapabilities {
+    fun get_vault_address(token: &String, chain: &String, provider: &String): address {
+        let vault_seed = *String::bytes(token);
+        vector::append(&mut vault_seed, *String::bytes(chain));
+        vector::append(&mut vault_seed, *String::bytes(provider));
+        account::create_resource_address(&@dev, vault_seed)
+    }
+
+    fun withdraw_lp_from_shared(
+        shared: String,
+        cap: &LPCapabilities,
+        shared_perm: Shared::Permission,
+        amount_u64: u64
+    ): FungibleAsset {
+        let shared_signer = Shared::get_shared_signer(shared, &shared_perm);
+        let derived_address = Shared::return_shared_derived_address(shared);
+        let shared_lp_store = Shared::ensure_shared_fungible_storage(shared, cap.lp_metadata, shared_perm);
+
+        let primary_balance = primary_fungible_store::balance(derived_address, cap.lp_metadata);
+        let custom_balance = fungible_asset::balance(shared_lp_store);
+        assert!(primary_balance + custom_balance >= amount_u64, ERROR_USER_INSUFFICIENT_LP_SHARES);
+
+        if (primary_balance >= amount_u64) {
+            primary_fungible_store::withdraw(&shared_signer, cap.lp_metadata, amount_u64)
+        } else if (custom_balance >= amount_u64) {
+            fungible_asset::withdraw(&shared_signer, shared_lp_store, amount_u64)
+        } else {
+            let p_fa = primary_fungible_store::withdraw(&shared_signer, cap.lp_metadata, primary_balance);
+            let rem = amount_u64 - primary_balance;
+            let c_fa = fungible_asset::withdraw(&shared_signer, shared_lp_store, rem);
+            fungible_asset::merge(&mut p_fa, c_fa);
+            p_fa
+        }
+    }
+
+// === ENTRY FUNCTIONS === //
+    public entry fun initialize_vault(admin: &signer, token: String, chain: String, provider: String) acquires GlobalVault, GlobalLPCapabilities {
         assert!(is_admin(signer::address_of(admin)), ERROR_NOT_ADMIN);
         ProviderTypes::ensure_valid_provider(provider, chain);
 
         let vaults = borrow_global_mut<GlobalVault>(@dev);
-        
         if (table::contains(&vaults.balances, token)) {
             let token_table = table::borrow(&vaults.balances, token);
             if (map::contains_key(token_table, &chain)) {
@@ -184,38 +215,33 @@ module dev::QiaraLiquidityV119 {
             };
         };
 
-        // 🟢 Calls create_vault_internal with admin: &signer
         create_vault_internal(admin, vaults, token, chain, provider);
     }
 
     public entry fun initialize_all_registered_vaults(admin: &signer) acquires GlobalVault, GlobalLPCapabilities {
-        assert!(std::signer::address_of(admin) == @dev, ERROR_NOT_ADMIN);
+        assert!(signer::address_of(admin) == @dev, ERROR_NOT_ADMIN);
 
         let vaults = borrow_global_mut<GlobalVault>(@dev);
         let providers_ref = ProviderTypes::return_all_providers();
-        
         let provider_keys = map::keys(&providers_ref);
         let i = 0;
-        let num_providers = std::vector::length(&provider_keys);
-        
+        let num_providers = vector::length(&provider_keys);
+
         while (i < num_providers) {
-            let provider = *std::vector::borrow(&provider_keys, i);
+            let provider = *vector::borrow(&provider_keys, i);
             let chains_map = map::borrow(&providers_ref, &provider);
-            
             let chain_keys = map::keys(chains_map);
             let j = 0;
-            let num_chains = std::vector::length(&chain_keys);
-            
+            let num_chains = vector::length(&chain_keys);
+
             while (j < num_chains) {
-                let chain = *std::vector::borrow(&chain_keys, j);
+                let chain = *vector::borrow(&chain_keys, j);
                 let tokens = map::borrow(chains_map, &chain);
-                
                 let k = 0;
-                let num_tokens = std::vector::length(tokens);
-                
+                let num_tokens = vector::length(tokens);
+
                 while (k < num_tokens) {
-                    let token = *std::vector::borrow(tokens, k);
-                    // 🟢 Calls create_vault_internal with admin: &signer
+                    let token = *vector::borrow(tokens, k);
                     create_vault_internal(admin, vaults, token, chain, provider);
                     k = k + 1;
                 };
@@ -225,48 +251,55 @@ module dev::QiaraLiquidityV119 {
         };
     }
 
-    public entry fun add_incentive(signer: &signer, shared: String, amount: u256,token: String, chain: String, provider: String, credits: u256, duration_seconds: u64,deposit_weight: u256,borrow_weight: u256) acquires GlobalVault, Permissions {
+    public entry fun add_incentive(
+        signer: &signer,
+        shared: String,
+        amount: u256,
+        token: String,
+        chain: String,
+        provider: String,
+        duration_seconds: u64,
+        deposit_weight: u256,
+        borrow_weight: u256
+    ) acquires GlobalVault, Permissions {
         Shared::assert_is_sub_owner(shared, bcs::to_bytes(&signer::address_of(signer)));
         assert!(duration_seconds > 0, ERROR_DURATION_MUST_BE_GREATER_THAN_ZERO);
-        assert!(deposit_weight + borrow_weight == 100000000, ERROR_WEIGHTS_MUST_ADD_TO_100); // 1e8 = 100%
-        assert!(amount > 0, 101);
+        assert!(deposit_weight + borrow_weight == RATE_SCALE_1E8, ERROR_WEIGHTS_MUST_ADD_TO_100);
+        assert!(amount > 0, ERROR_INSUFFICIENT_BALANCE);
 
         let vaults = borrow_global_mut<GlobalVault>(@dev);
         let vault = find_vault(vaults, token, chain, provider);
 
-        // 2. Escrow REAL underlying - not just delete Margin record
-        // amount is 1e18 scaled, FA amount is u64
-        let fa_amount_u64 = (amount / 1000000000000000000 as u64);
+        let fa_amount_u64 = ((amount / SCALE_1E18) as u64);
         assert!(fa_amount_u64 > 0, ERROR_INSUFFICIENT_BALANCE);
-        
-        // withdraw from user's shared storage
-        let user_shared_store = Shared::ensure_shared_fungible_storage(shared, TokensCore::get_metadata(token), Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access));
+
+        let user_shared_store = Shared::ensure_shared_fungible_storage(
+            shared,
+            TokensCore::get_metadata(token),
+            Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access)
+        );
         let fa_to_lock = TokensCore::withdraw(shared, user_shared_store, fa_amount_u64, chain);
-        
-        // deposit to vault's storage so it actually backs the rewards
-        let storage_address_string = non_user_storage_helper(signer,&vault.storage);
+
+        let storage_address_string = non_user_storage_helper(signer, &vault.storage);
         TokensCore::deposit(storage_address_string, vault.storage, fa_to_lock, chain);
 
-        // 3. Sync incentive index before changing reward_rate
         let current_time = timestamp::now_seconds();
         let last_applicable_time = if (current_time < vault.incentive.period_finish) { current_time } else { vault.incentive.period_finish };
-        
+
         if (vault.incentive.period_finish != 0 && last_applicable_time > vault.incentive.last_update_time) {
             let elapsed = last_applicable_time - vault.incentive.last_update_time;
             let total_rewards_accrued = vault.incentive.reward_rate * (elapsed as u256);
-            let scale = 1000000000000000000;   
             if (vault.total_shares > 0) {
-                let deposit_rewards = (total_rewards_accrued * vault.incentive.deposit_weight) / 100000000;
-                vault.incentive.deposit_index = vault.incentive.deposit_index + ((deposit_rewards * scale / vault.total_shares) as u128);
+                let deposit_rewards = (total_rewards_accrued * vault.incentive.deposit_weight) / RATE_SCALE_1E8;
+                vault.incentive.deposit_index = vault.incentive.deposit_index + ((deposit_rewards * SCALE_1E18 / vault.total_shares) as u128);
             };
             if (vault.total_borrowed > 0) {
-                let borrow_rewards = (total_rewards_accrued * vault.incentive.borrow_weight) / 100000000;
-                vault.incentive.borrow_index = vault.incentive.borrow_index + ((borrow_rewards * scale / vault.total_borrowed) as u128);
+                let borrow_rewards = (total_rewards_accrued * vault.incentive.borrow_weight) / RATE_SCALE_1E8;
+                vault.incentive.borrow_index = vault.incentive.borrow_index + ((borrow_rewards * SCALE_1E18 / vault.total_borrowed) as u128);
             };
         };
 
         if (vault.incentive.period_finish == 0) {
-            // new incentive
             vault.incentive = Incentive {
                 deployer: signer::address_of(signer),
                 total_amount: amount,
@@ -275,11 +308,10 @@ module dev::QiaraLiquidityV119 {
                 borrow_weight,
                 period_finish: current_time + duration_seconds,
                 last_update_time: current_time,
-                deposit_index: if (vault.incentive.deposit_index == 0) { 0 } else { vault.incentive.deposit_index },
-                borrow_index: if (vault.incentive.borrow_index == 0) { 0 } else { vault.incentive.borrow_index },
+                deposit_index: vault.incentive.deposit_index,
+                borrow_index: vault.incentive.borrow_index,
             };
         } else {
-            // add to existing - combine remaining + new
             let remaining_time = if (current_time < vault.incentive.period_finish) { vault.incentive.period_finish - current_time } else { 0 };
             let remaining_credits = vault.incentive.reward_rate * (remaining_time as u256);
             let combined_credits = remaining_credits + amount;
@@ -288,22 +320,195 @@ module dev::QiaraLiquidityV119 {
             vault.incentive.period_finish = current_time + duration_seconds;
             vault.incentive.last_update_time = current_time;
             vault.incentive.total_amount = vault.incentive.total_amount + amount;
-            vault.incentive.deposit_weight = deposit_weight; // update weights
+            vault.incentive.deposit_weight = deposit_weight;
             vault.incentive.borrow_weight = borrow_weight;
-            vault.incentive.deployer = signer::address_of(signer); 
+            vault.incentive.deployer = signer::address_of(signer);
         };
     }
 
-    /// Moves `fee_scaled` (1e18-scaled) of REAL tokens out of the vault's storage into the
-    /// burner fee pool. After this the fee is no longer lendable / withdrawable by vault users.
-    public fun route_fee_to_pool(signer: &signer,token: String,chain: String,provider: String,fee_scaled: u256,_cap: Permission) acquires GlobalVault, Permissions {
-        let fee_u64 = (fee_scaled / 1000000000000000000 as u64);
+    /// Repays a user's outstanding `perp_debt` for `(token, chain, provider)` using real tokens
+    /// from their shared fungible storage. Tokens enter `vault.storage` and increase
+    /// `total_trader_loss_captured`, raising LP share price with 100% real asset backing.
+    public entry fun repay_perp_debt(
+        signer: &signer,
+        shared: String,
+        token: String,
+        chain: String,
+        provider: String,
+        amount_u64: u64
+    ) acquires GlobalVault, Permissions {
+        let user_bytes = bcs::to_bytes(&signer::address_of(signer));
+        Shared::assert_is_sub_owner(shared, user_bytes);
+
+        let owed_scaled = Margin::get_user_perp_debt(shared, token, chain, provider);
+        assert!(owed_scaled > 0, ERROR_NO_PERP_DEBT);
+
+        let owed_u64 = ((owed_scaled / SCALE_1E18) as u64);
+        if (owed_u64 == 0 && owed_scaled > 0) {
+            owed_u64 = 1;
+        };
+        let actual_repay_u64 = if (amount_u64 > owed_u64) { owed_u64 } else { amount_u64 };
+        assert!(actual_repay_u64 > 0, ERROR_INSUFFICIENT_BALANCE);
+
+        let vaults = borrow_global_mut<GlobalVault>(@dev);
+        let vault = find_vault(vaults, token, chain, provider);
+        let storage_address_string = non_user_storage_helper(signer, &vault.storage);
+
+        let perms = borrow_global<Permissions>(@dev);
+        let shared_perm = Shared::give_permission(&perms.shared_access);
+        let user_store = Shared::ensure_shared_fungible_storage(shared, TokensCore::get_metadata(token), shared_perm);
+        let fa = TokensCore::withdraw(shared, user_store, actual_repay_u64, chain);
+        TokensCore::deposit(storage_address_string, vault.storage, fa, chain);
+
+        let repaid_scaled = (actual_repay_u64 as u256) * SCALE_1E18;
+        vault.total_trader_loss_captured = vault.total_trader_loss_captured + repaid_scaled;
+
+        let clear_scaled = if (actual_repay_u64 >= owed_u64) { owed_scaled } else { repaid_scaled };
+        Margin::remove_perp_debt(
+            shared, user_bytes, token, chain, provider, clear_scaled,
+            Margin::give_permission(&perms.margin)
+        );
+    }
+
+    /// Liquidates an overdue or high-ratio `perp_debt` using the user's collateral LP shares:
+    /// - Healthy collateral (`collateral >= debt * (1 + bonus)`): liquidator repays 100% of `repay`
+    ///   and seizes `(1 + bonus)` worth of LP shares from `target_shared`.
+    /// - Underwater collateral (`collateral < debt * (1 + bonus)`): liquidator seizes 100% of
+    ///   `target_shared`'s LP shares in `collateral_vault`, pays `(1 - bonus)` (e.g., 95%)
+    ///   of the seized value into `debt_vault`, and keeps the `bonus` (5%) spread.
+    public entry fun liquidate_perp_debt(
+        liquidator: &signer,
+        liquidator_shared: String,
+        target_shared: String,
+        debt_token: String,
+        debt_chain: String,
+        debt_provider: String,
+        collateral_token: String,
+        collateral_chain: String,
+        collateral_provider: String,
+        max_repay_u64: u64
+    ) acquires GlobalVault, GlobalLPCapabilities, Permissions {
+        Shared::assert_is_sub_owner(liquidator_shared, bcs::to_bytes(&signer::address_of(liquidator)));
+        assert!(max_repay_u64 > 0, ERROR_INSUFFICIENT_BALANCE);
+
+        let debt_scaled = Margin::get_user_perp_debt(target_shared, debt_token, debt_chain, debt_provider);
+        assert!(debt_scaled > 0, ERROR_NO_PERP_DEBT);
+
+        let debt_since = Margin::get_user_perp_debt_since(target_shared);
+        let grace_seconds = storage::expect_u64(storage::viewConstant(utf8(b"QiaraLiquidity"), utf8(b"PERP_DEBT_GRACE_SECONDS")));
+        let threshold_bps = (storage::expect_u64(storage::viewConstant(utf8(b"QiaraLiquidity"), utf8(b"PERP_LIQUIDATION_THRESHOLD_BPS"))) as u256);
+        let bonus_bps = (storage::expect_u64(storage::viewConstant(utf8(b"QiaraLiquidity"), utf8(b"PERP_LIQUIDATION_BONUS_BPS"))) as u256);
+
+        let (total_dep_usd, _, _, _, _, _, _, _, _, _) = Margin::get_user_total_usd(target_shared);
+        let total_debt_usd = Margin::get_user_perp_debt_usd(target_shared);
+        let is_grace_expired = debt_since > 0 && timestamp::now_seconds() >= debt_since + grace_seconds;
+        let is_over_threshold = total_dep_usd == 0 || (total_debt_usd * RATE_SCALE_1E8) >= (total_dep_usd * threshold_bps);
+        assert!(is_grace_expired || is_over_threshold, ERROR_LIQUIDATION_NOT_ELIGIBLE);
+
+        let target_lp_balance = get_shared_lp_balance(target_shared, collateral_token, collateral_chain, collateral_provider);
+        assert!(target_lp_balance > 0, ERROR_INSUFFICIENT_BALANCE);
+
+        let (coll_total_assets, coll_total_shares) = {
+            let vaults_ro = borrow_global<GlobalVault>(@dev);
+            let coll_vault = find_vault_ro(vaults_ro, &collateral_token, &collateral_chain, &collateral_provider);
+            (get_total_assets(coll_vault), coll_vault.total_shares)
+        };
+        assert!(coll_total_assets > 0 && coll_total_shares > 0, ERROR_INSUFFICIENT_BALANCE);
+
+        let target_coll_scaled = (((target_lp_balance as u256) * SCALE_1E18) * coll_total_assets) / coll_total_shares;
+
+        let d_meta = TokensMetadata::get_coin_metadata_by_symbol(debt_token);
+        let d_price = (TokensMetadata::get_coin_metadata_price(&d_meta) as u256);
+        let d_denom = (TokensMetadata::get_coin_metadata_denom(&d_meta) as u256);
+
+        let c_meta = TokensMetadata::get_coin_metadata_by_symbol(collateral_token);
+        let c_price = (TokensMetadata::get_coin_metadata_price(&c_meta) as u256);
+        let c_denom = (TokensMetadata::get_coin_metadata_denom(&c_meta) as u256);
+        assert!(d_price > 0 && d_denom > 0 && c_price > 0 && c_denom > 0, ERROR_INSUFFICIENT_BALANCE);
+
+        let max_repay_scaled = (max_repay_u64 as u256) * SCALE_1E18;
+        let target_debt_scaled = if (max_repay_scaled < debt_scaled) { max_repay_scaled } else { debt_scaled };
+
+        let debt_in_coll_scaled = (target_debt_scaled * d_price * c_denom) / (d_denom * c_price);
+        let healthy_seize_coll_scaled = (debt_in_coll_scaled * (RATE_SCALE_1E8 + bonus_bps)) / RATE_SCALE_1E8;
+
+        let seize_lp_u64: u64;
+        let repay_debt_scaled: u256;
+
+        if (target_coll_scaled >= healthy_seize_coll_scaled) {
+            // Healthy collateral: liquidator pays 100% of target_debt_scaled, gets 100% + bonus
+            let raw_seize_u64 = ((((healthy_seize_coll_scaled * coll_total_shares) / coll_total_assets) / SCALE_1E18) as u64);
+            if (raw_seize_u64 == 0 && healthy_seize_coll_scaled > 0) {
+                raw_seize_u64 = 1;
+            };
+            seize_lp_u64 = if (raw_seize_u64 > target_lp_balance) { target_lp_balance } else { raw_seize_u64 };
+            repay_debt_scaled = target_debt_scaled;
+        } else {
+            // Underwater collateral: 95% / 5% rule — seize all collateral in this vault, pay (100% - bonus) to debt vault
+            seize_lp_u64 = target_lp_balance;
+            let seized_in_debt_scaled = (target_coll_scaled * c_price * d_denom) / (c_denom * d_price);
+            let discounted = (seized_in_debt_scaled * (RATE_SCALE_1E8 - bonus_bps)) / RATE_SCALE_1E8;
+            repay_debt_scaled = if (discounted > debt_scaled) { debt_scaled } else { discounted };
+        };
+
+        assert!(seize_lp_u64 > 0, ERROR_INSUFFICIENT_BALANCE);
+        let actual_seized_coll_scaled = (((seize_lp_u64 as u256) * SCALE_1E18) * coll_total_assets) / coll_total_shares;
+
+        let repay_u64 = ((repay_debt_scaled / SCALE_1E18) as u64);
+        if (repay_u64 == 0 && repay_debt_scaled > 0) {
+            repay_u64 = 1;
+        };
+        let actual_repay_scaled = (repay_u64 as u256) * SCALE_1E18;
+
+        // 1. Liquidator pays real debt_token into debt_vault
+        let perms = borrow_global<Permissions>(@dev);
+        let shared_perm = Shared::give_permission(&perms.shared_access);
+
+        if (repay_u64 > 0) {
+            let vaults = borrow_global_mut<GlobalVault>(@dev);
+            let debt_vault = find_vault(vaults, debt_token, debt_chain, debt_provider);
+            let storage_address_string = non_user_storage_helper(liquidator, &debt_vault.storage);
+
+            let liq_store = Shared::ensure_shared_fungible_storage(liquidator_shared, TokensCore::get_metadata(debt_token), shared_perm);
+            let debt_fa = TokensCore::withdraw(liquidator_shared, liq_store, repay_u64, debt_chain);
+            TokensCore::deposit(storage_address_string, debt_vault.storage, debt_fa, debt_chain);
+
+            debt_vault.total_trader_loss_captured = debt_vault.total_trader_loss_captured + actual_repay_scaled;
+        };
+
+        // 2. Transfer seized LP shares from target_shared -> liquidator_shared & sync Margin deposits
+        let coll_vault_address = get_vault_address(&collateral_token, &collateral_chain, &collateral_provider);
+        let lp_caps = borrow_global<GlobalLPCapabilities>(@dev);
+        let cap = table::borrow(&lp_caps.caps, coll_vault_address);
+
+        let seized_lp_fa = withdraw_lp_from_shared(target_shared, cap, shared_perm, seize_lp_u64);
+        let liq_lp_store = Shared::ensure_shared_fungible_storage(liquidator_shared, cap.lp_metadata, shared_perm);
+        fungible_asset::deposit(liq_lp_store, seized_lp_fa);
+
+        let margin_perm = Margin::give_permission(&perms.margin);
+        Margin::p_remove_deposit(target_shared, collateral_token, collateral_chain, collateral_provider, actual_seized_coll_scaled, margin_perm);
+        Margin::p_add_deposit(liquidator_shared, collateral_token, collateral_chain, collateral_provider, actual_seized_coll_scaled, margin_perm);
+
+        // 3. Clear target_shared's perp_debt
+        let debt_u64 = ((debt_scaled / SCALE_1E18) as u64);
+        let clear_scaled = if (repay_u64 >= debt_u64 && actual_repay_scaled >= debt_scaled) {
+            debt_scaled
+        } else if (repay_u64 >= debt_u64 && (debt_scaled - actual_repay_scaled) < SCALE_1E18) {
+            debt_scaled
+        } else {
+            actual_repay_scaled
+        };
+        Margin::p_remove_perp_debt(target_shared, debt_token, debt_chain, debt_provider, clear_scaled, margin_perm);
+    }
+
+// === PERMISSIONED VAULT OPERATIONS === //
+    public fun route_fee_to_pool(signer: &signer, token: String, chain: String, provider: String, fee_scaled: u256, _cap: Permission) acquires GlobalVault, Permissions {
+        let fee_u64 = ((fee_scaled / SCALE_1E18) as u64);
         if (fee_u64 == 0) { return };
 
         let vaults = borrow_global_mut<GlobalVault>(@dev);
         let vault = find_vault(vaults, token, chain, provider);
 
-        // never abort a user's withdrawal over the fee sweep
         let balance = fungible_asset::balance(vault.storage);
         if (fee_u64 > balance) { fee_u64 = balance; };
         if (fee_u64 == 0) { return };
@@ -311,78 +516,76 @@ module dev::QiaraLiquidityV119 {
         let storage_address_string = non_user_storage_helper(signer, &vault.storage);
         let fa = TokensCore::withdraw(storage_address_string, vault.storage, fee_u64, chain);
 
-        BurnedQiara::add_fee(signer, token, chain, fa,BurnedQiara::give_permission(&borrow_global<Permissions>(@dev).burned_qiara));
+        BurnedQiara::add_fee(signer, token, chain, fa, BurnedQiara::give_permission(&borrow_global<Permissions>(@dev).burned_qiara));
     }
 
-    public fun admin_accrue_rewards_from_lz(signer: &signer,token: String, chain: String, provider: String, yield: u64, _cap: Permission) acquires Permissions, GlobalVault {
+    public fun admin_accrue_rewards_from_lz(signer: &signer, token: String, chain: String, provider: String, yield: u64, _cap: Permission) acquires Permissions, GlobalVault {
+        if (yield == 0) { return };
         let vaults = borrow_global_mut<GlobalVault>(@dev);
         let vault = find_vault(vaults, token, chain, provider);
         let storage_address_string = non_user_storage_helper(signer, &vault.storage);
 
-        // 1. Physically mint and deposit the 6-decimal tokens
         let yield_fa = TokensCore::mint(token, chain, yield, TokensCore::give_permission(&borrow_global<Permissions>(@dev).tokens_core));
         TokensCore::deposit(storage_address_string, vault.storage, yield_fa, chain);
 
-        // 2. Scale the rewards accounting by 10^18 so it matches total_deposited in get_total_assets()
-        let yield_scaled = (yield as u256) * 1000000000000000000;
+        let yield_scaled = (yield as u256) * SCALE_1E18;
         vault.total_native_accumulated_rewards = vault.total_native_accumulated_rewards + yield_scaled;
     }
 
-    public fun deposit_token(signer: &signer, token: String, chain: String,provider: String, isRaw: bool,fa: FungibleAsset, _cap: Permission): FungibleAsset acquires GlobalVault, GlobalLPCapabilities {
+    public fun deposit_token(signer: &signer, token: String, chain: String, provider: String, isRaw: bool, fa: FungibleAsset, _cap: Permission): FungibleAsset acquires GlobalVault, GlobalLPCapabilities {
         let vaults = borrow_global_mut<GlobalVault>(@dev);
         let vault = find_vault(vaults, token, chain, provider);
         let storage_address_string = non_user_storage_helper(signer, &vault.storage);
 
-        let deposit_amount = (fungible_asset::amount(&fa) as u256) * 1000000000000000000;
-        
+        let deposit_amount = (fungible_asset::amount(&fa) as u256) * SCALE_1E18;
         let total_assets = get_total_assets(vault);
         let total_shares = vault.total_shares;
 
         let shares_to_mint = if (total_shares == 0 || total_assets == 0) {
-            deposit_amount 
+            deposit_amount
         } else {
             (deposit_amount * total_shares) / total_assets
         };
 
         assert!(shares_to_mint > 0, ERROR_INSUFFICIENT_BALANCE);
 
-        // 🟢 Real tokens into raw_storage; synthetic tokens into storage
         if (isRaw) {
-        dispatchable_fungible_asset::deposit(vault.raw_storage, fa); // 🟢 raw_storage
+            dispatchable_fungible_asset::deposit(vault.raw_storage, fa);
         } else {
             TokensCore::deposit(storage_address_string, vault.storage, fa, chain);
         };
 
         vault.total_deposited = vault.total_deposited + deposit_amount;
 
-        let vault_seed = *String::bytes(&token);
-        vector::append(&mut vault_seed, *String::bytes(&chain));
-        vector::append(&mut vault_seed, *String::bytes(&provider));
-        let vault_address = account::create_resource_address(&@dev, vault_seed);
-
+        let vault_address = get_vault_address(&token, &chain, &provider);
         let lp_caps = borrow_global<GlobalLPCapabilities>(@dev);
         let cap = table::borrow(&lp_caps.caps, vault_address);
 
-        let shares_fa = fungible_asset::mint(&cap.mint_ref, (shares_to_mint / 1000000000000000000 as u64));
-        vault.total_shares = vault.total_shares + shares_to_mint;
+        let shares_u64 = ((shares_to_mint / SCALE_1E18) as u64);
+        assert!(shares_u64 > 0, ERROR_INSUFFICIENT_BALANCE);
+
+        let shares_fa = fungible_asset::mint(&cap.mint_ref, shares_u64);
+        vault.total_shares = vault.total_shares + (shares_u64 as u256) * SCALE_1E18;
 
         shares_fa
     }
-    
-    public fun withdraw_token(signer: &signer,shared: String, token: String, chain: String,provider: String, raw_scaled: u256,net_scaled: u256,isRaw: bool,_cap: Permission) acquires GlobalVault, GlobalLPCapabilities, Permissions {
+
+    public fun withdraw_token(
+        signer: &signer,
+        shared: String,
+        token: String,
+        chain: String,
+        provider: String,
+        raw_scaled: u256,
+        net_scaled: u256,
+        isRaw: bool,
+        _cap: Permission
+    ) acquires GlobalVault, GlobalLPCapabilities, Permissions {
+        assert!(!Margin::has_perp_debt(shared), ERROR_PENDING_PERP_DEBT);
+
         let vaults = borrow_global_mut<GlobalVault>(@dev);
         let vault = find_vault(vaults, token, chain, provider);
         let storage_address_string = non_user_storage_helper(signer, &vault.storage);
-
-        if (raw_scaled < 1000000000000000000 && raw_scaled > 0) {
-            raw_scaled = raw_scaled * 1000000000000000000;
-            net_scaled = net_scaled * 1000000000000000000;
-        };
-
-        if (raw_scaled > 100000000000000000000000000000) {
-            raw_scaled = raw_scaled / 1000000000000;
-            net_scaled = net_scaled / 1000000000000;
-        };
 
         internal_daily_withdraw_limit(token, vault, raw_scaled);
 
@@ -392,102 +595,49 @@ module dev::QiaraLiquidityV119 {
         assert!(total_shares > 0, ERROR_INSUFFICIENT_BALANCE);
         assert!(total_assets > 0, ERROR_INSUFFICIENT_BALANCE);
 
-        let shares_to_burn_scaled = if (total_assets == 0 || total_shares == 0) {
-            raw_scaled
-        } else {
-            (raw_scaled * total_shares) / total_assets
-        };
-        let shares_to_burn_u64 = (shares_to_burn_scaled / 1000000000000000000 as u64);
-
+        let shares_to_burn_scaled = (raw_scaled * total_shares) / total_assets;
+        let shares_to_burn_u64 = ((shares_to_burn_scaled / SCALE_1E18) as u64);
         if (shares_to_burn_u64 == 0 && raw_scaled > 0) {
             shares_to_burn_u64 = 1;
         };
+        shares_to_burn_scaled = (shares_to_burn_u64 as u256) * SCALE_1E18;
+        if (shares_to_burn_scaled > total_shares) {
+            shares_to_burn_scaled = total_shares;
+        };
 
-        let vault_seed = *String::bytes(&token);
-        vector::append(&mut vault_seed, *String::bytes(&chain));
-        vector::append(&mut vault_seed, *String::bytes(&provider));
-        let vault_address = account::create_resource_address(&@dev, vault_seed);
+        assert!(shares_to_burn_u64 > 0, ERROR_INSUFFICIENT_BALANCE);
 
+        let vault_address = get_vault_address(&token, &chain, &provider);
         let lp_caps = borrow_global<GlobalLPCapabilities>(@dev);
         let cap = table::borrow(&lp_caps.caps, vault_address);
 
         let shared_perm = Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access);
-        let shared_signer = Shared::get_shared_signer(shared, &shared_perm);
-        let derived_address = Shared::return_shared_derived_address(shared);
-        let shared_lp_store = Shared::ensure_shared_fungible_storage(shared, cap.lp_metadata, shared_perm);
-
-        let primary_balance = primary_fungible_store::balance(derived_address, cap.lp_metadata);
-        let custom_balance = fungible_asset::balance(shared_lp_store);
-        let user_lp_balance = primary_balance + custom_balance;
-
-        assert!(user_lp_balance > 0, ERROR_USER_INSUFFICIENT_LP_SHARES);
-
-        if (shares_to_burn_u64 > user_lp_balance && (shares_to_burn_u64 - user_lp_balance) <= 5) {
-            shares_to_burn_u64 = user_lp_balance;
-        };
-
-        if (shares_to_burn_u64 > user_lp_balance) {
-            let one_to_one_shares = (raw_scaled / 1000000000000000000 as u64);
-            if (one_to_one_shares == 0 && raw_scaled > 0) {
-                one_to_one_shares = 1;
-            };
-            if (one_to_one_shares <= user_lp_balance) {
-                shares_to_burn_u64 = one_to_one_shares;
-                shares_to_burn_scaled = (one_to_one_shares as u256) * 1000000000000000000;
-            } else {
-                shares_to_burn_u64 = user_lp_balance;
-                shares_to_burn_scaled = (user_lp_balance as u256) * 1000000000000000000;
-            };
-        };
-
-        assert!(user_lp_balance >= shares_to_burn_u64, ERROR_USER_INSUFFICIENT_LP_SHARES);
-        assert!(shares_to_burn_u64 > 0, ERROR_INSUFFICIENT_BALANCE);
-
-        let shares_fa = if (primary_balance >= shares_to_burn_u64) {
-            primary_fungible_store::withdraw(&shared_signer, cap.lp_metadata, shares_to_burn_u64)
-        } else if (custom_balance >= shares_to_burn_u64) {
-            fungible_asset::withdraw(&shared_signer, shared_lp_store, shares_to_burn_u64)
-        } else {
-            let p_fa = primary_fungible_store::withdraw(&shared_signer, cap.lp_metadata, primary_balance);
-            let rem = shares_to_burn_u64 - primary_balance;
-            let c_fa = fungible_asset::withdraw(&shared_signer, shared_lp_store, rem);
-            fungible_asset::merge(&mut p_fa, c_fa);
-            p_fa
-        };
+        let shares_fa = withdraw_lp_from_shared(shared, cap, shared_perm, shares_to_burn_u64);
         fungible_asset::burn(&cap.burn_ref, shares_fa);
-        
-        if (shares_to_burn_scaled <= vault.total_shares) {
-            vault.total_shares = vault.total_shares - shares_to_burn_scaled;
-        } else {
-            vault.total_shares = 0;
-        };
 
-        // 🟢 9. Check the correct store's balance
-        let net_amount_u64 = (net_scaled / 1000000000000000000 as u64);
+        reduce_vault_buckets_proportionally(vault, shares_to_burn_scaled, total_shares);
+        vault.total_shares = total_shares - shares_to_burn_scaled;
+
+        let net_amount_u64 = ((net_scaled / SCALE_1E18) as u64);
         if (net_amount_u64 == 0 && net_scaled > 0) {
             net_amount_u64 = 1;
         };
         let vault_balance = if (isRaw) {
-            fungible_asset::balance(vault.raw_storage) // 🟢 raw_storage
+            fungible_asset::balance(vault.raw_storage)
         } else {
-            fungible_asset::balance(vault.storage)     // 🟢 storage
+            fungible_asset::balance(vault.storage)
         };
         assert!(vault_balance >= net_amount_u64, ERROR_VAULT_INSUFFICIENT_LIQUIDITY);
 
-        // 🟢 10. Withdraw from the correct store
         if (isRaw) {
             let addr_str = TokensType::get_token_address_from_name(chain, token);
             let token_addr = string_to_address(&addr_str);
 
             if (object::object_exists<Metadata>(token_addr)) {
                 let vault_signer = object::generate_signer_for_extending(&cap.vault_extend_ref);
-
-                // 🟢 Withdraw from vault.raw_storage!
                 let underlying_fa = dispatchable_fungible_asset::withdraw(&vault_signer, vault.raw_storage, net_amount_u64);
-
                 let real_metadata = object::address_to_object<Metadata>(token_addr);
                 let shared_real_store = Shared::ensure_shared_fungible_storage(shared, real_metadata, shared_perm);
-
                 dispatchable_fungible_asset::deposit(shared_real_store, underlying_fa);
             } else {
                 let underlying_fa = TokensCore::withdraw(storage_address_string, vault.storage, net_amount_u64, chain);
@@ -500,318 +650,236 @@ module dev::QiaraLiquidityV119 {
             TokensCore::deposit(shared, shared_lp_store_token, underlying_fa, chain);
         };
     }
-    // ========================================================================
-    // 🔍 SIMULATION & PREVIEW VIEW FUNCTION
-    // ========================================================================
-    #[view]
-    public fun preview_withdraw_math(
-        shared: String, 
-        token: String, 
-        chain: String, 
-        provider: String, 
-        amount: u64
-    ): (u64, u64, bool, u64, u64, bool) acquires GlobalVault, GlobalLPCapabilities {
-        let vaults = borrow_global_mut<GlobalVault>(@dev);
-        let vault = find_vault(vaults, token, chain, provider);
 
-        let raw_scaled = (amount as u256) * 1000000000000000000;
-        let total_assets = get_total_assets(vault);
-        let total_shares = vault.total_shares;
-
-        let shares_to_burn_scaled = if (total_assets == 0 || total_shares == 0) {
-            raw_scaled
-        } else {
-            (raw_scaled * total_shares) / total_assets
+    fun reduce_vault_buckets_proportionally(vault: &mut Vault, burned_shares: u256, total_shares_before: u256) {
+        if (total_shares_before == 0 || burned_shares >= total_shares_before) {
+            vault.total_deposited = 0;
+            vault.total_accumulated_interest = 0;
+            vault.total_native_accumulated_rewards = 0;
+            vault.total_staked_locked_fee = 0;
+            vault.total_trader_loss_captured = 0;
+            vault.total_trader_profit_paid = 0;
+            return
         };
-        let shares_to_burn_u64 = (shares_to_burn_scaled / 1000000000000000000 as u64);
 
-        let user_lp_balance = get_shared_lp_balance(shared, token, chain, provider);
-        let has_enough_shares = user_lp_balance >= shares_to_burn_u64;
-
-        let vault_underlying_balance = fungible_asset::balance(vault.storage);
-        let has_enough_liquidity = vault_underlying_balance >= amount;
-
-        (
-            shares_to_burn_u64,        // 0: LP shares required to burn
-            user_lp_balance,           // 1: User's actual LP shares
-            has_enough_shares,         // 2: Will LP share check pass?
-            amount,                    // 3: Amount requested
-            vault_underlying_balance,  // 4: Vault liquidity available
-            has_enough_liquidity       // 5: Will liquidity check pass?
-        )
+        vault.total_deposited = vault.total_deposited - ((vault.total_deposited * burned_shares) / total_shares_before);
+        vault.total_accumulated_interest = vault.total_accumulated_interest - ((vault.total_accumulated_interest * burned_shares) / total_shares_before);
+        vault.total_native_accumulated_rewards = vault.total_native_accumulated_rewards - ((vault.total_native_accumulated_rewards * burned_shares) / total_shares_before);
+        vault.total_staked_locked_fee = vault.total_staked_locked_fee - ((vault.total_staked_locked_fee * burned_shares) / total_shares_before);
+        vault.total_trader_loss_captured = vault.total_trader_loss_captured - ((vault.total_trader_loss_captured * burned_shares) / total_shares_before);
+        vault.total_trader_profit_paid = vault.total_trader_profit_paid - ((vault.total_trader_profit_paid * burned_shares) / total_shares_before);
     }
 
-// 1. Returns the user's LP Shares balance (Reconstructs LP Metadata from token, chain, provider)
-    #[view]
-    public fun get_shared_lp_balance(shared: String, token: String, chain: String, provider: String): u64 acquires GlobalLPCapabilities {
-        let vault_seed = *String::bytes(&token);
-        vector::append(&mut vault_seed, *String::bytes(&chain));
-        vector::append(&mut vault_seed, *String::bytes(&provider));
-        let vault_address = account::create_resource_address(&@dev, vault_seed);
+    public fun borrow_token(signer: &signer, shared: String, token: String, chain: String, provider: String, amount: u256, _cap: Permission) acquires GlobalVault, Permissions {
+        assert!(!Margin::has_perp_debt(shared), ERROR_PENDING_PERP_DEBT);
 
-        if (!exists<GlobalLPCapabilities>(@dev)) {
-            return 0
-        };
-
-        let lp_caps = borrow_global<GlobalLPCapabilities>(@dev);
-        if (!table::contains(&lp_caps.caps, vault_address)) {
-            return 0
-        };
-        let cap = table::borrow(&lp_caps.caps, vault_address);
-
-        let derived_address = Shared::return_shared_derived_address(shared);
-        if (derived_address == @0x0) {
-            return 0
-        };
-
-        primary_fungible_store::balance(derived_address, cap.lp_metadata)
-    }
-
-    // 2. Returns the user's Underlying Asset balance (e.g. QAUSD / QMON) in their shared storage
-    #[view]
-    public fun get_shared_underlying_balance(shared: String, token: String): u64 {
-        let derived_address = Shared::return_shared_derived_address(shared);
-        if (derived_address == @0x0) {
-            return 0
-        };
-        
-        let metadata = TokensCore::get_metadata(token);
-        primary_fungible_store::balance(derived_address, metadata)
-    }
-
-    // 3. Combined View: Returns (LP_Shares, Underlying_Tokens) in one single call
-    #[view]
-    public fun get_all_shared_balances(shared: String, token: String, chain: String, provider: String): (u64, u64) {
-        let lp_balance = get_shared_lp_balance(shared, token, chain, provider);
-        let underlying_balance = get_shared_underlying_balance(shared, token);
-        (lp_balance, underlying_balance)
-    }
-
-    public fun borrow_token(signer: &signer, shared: String, token: String, chain: String,provider: String, amount: u256,_cap: Permission) acquires GlobalVault, Permissions {
         let vaults = borrow_global_mut<GlobalVault>(@dev);
         let vault = find_vault(vaults, token, chain, provider);
         let storage_address_string = non_user_storage_helper(signer, &vault.storage);
 
-        let underlying_fa = TokensCore::withdraw(storage_address_string, vault.storage, (amount/1000000000000000000 as u64), chain);
-
-        // 7. Deposit the underlying assets directly back into the user's shared storage
-        let user_shared_store_underlying = Shared::ensure_shared_fungible_storage(shared, TokensCore::get_metadata(token), Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access));
+        let underlying_fa = TokensCore::withdraw(storage_address_string, vault.storage, ((amount / SCALE_1E18) as u64), chain);
+        let user_shared_store_underlying = Shared::ensure_shared_fungible_storage(
+            shared,
+            TokensCore::get_metadata(token),
+            Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access)
+        );
         TokensCore::deposit(shared, user_shared_store_underlying, underlying_fa, chain);
     }
 
-    public fun add_deposit(token: String, chain: String,provider: String, value: u256, cap: Permission) acquires GlobalVault {
-        {
+    public fun add_deposit(token: String, chain: String, provider: String, value: u256, _cap: Permission) acquires GlobalVault {
         let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-            vault.total_deposited = vault.total_deposited + value;
+        vault.total_deposited = vault.total_deposited + value;
+    }
+
+    public fun remove_deposit(token: String, chain: String, provider: String, value: u256, _cap: Permission) acquires GlobalVault {
+        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
+        if (value > vault.total_deposited) {
+            vault.total_deposited = 0;
+        } else {
+            vault.total_deposited = vault.total_deposited - value;
         };
     }
 
-    public fun remove_deposit(token: String, chain: String,provider: String, value: u256, cap: Permission) acquires GlobalVault, {
-        {
+    public fun add_borrow(token: String, chain: String, provider: String, value: u256, _cap: Permission) acquires GlobalVault {
         let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-            if(value > vault.total_deposited){
-                vault.total_deposited = 0
-            } else {
-                vault.total_deposited = vault.total_deposited - value;
-            };
+        vault.total_borrowed = vault.total_borrowed + value;
+    }
+
+    public fun remove_borrow(token: String, chain: String, provider: String, value: u256, _cap: Permission) acquires GlobalVault {
+        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
+        if (value > vault.total_borrowed) {
+            vault.total_borrowed = 0;
+        } else {
+            vault.total_borrowed = vault.total_borrowed - value;
         };
     }
 
-    public fun add_borrow(token: String, chain: String,provider: String, value: u256, cap: Permission) acquires GlobalVault, {
-        {
+    public fun add_virtual_borrow(token: String, chain: String, provider: String, value: u256, _cap: Permission) acquires GlobalVault {
         let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-            vault.total_borrowed = vault.total_borrowed + value;
+        vault.virtual_borrowed = vault.virtual_borrowed + value;
+    }
+
+    public fun remove_virtual_borrow(token: String, chain: String, provider: String, value: u256, _cap: Permission) acquires GlobalVault {
+        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
+        if (value > vault.virtual_borrowed) {
+            vault.virtual_borrowed = 0;
+        } else {
+            vault.virtual_borrowed = vault.virtual_borrowed - value;
         };
     }
 
-    public fun remove_borrow(token: String, chain: String,provider: String, value: u256, cap: Permission) acquires GlobalVault {
-        {
+    public fun add_perp_leverage_borrow(token: String, chain: String, provider: String, value: u256, _cap: Permission) acquires GlobalVault {
         let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-            if(value > vault.total_borrowed){
-                vault.total_borrowed = 0
-            } else {
-                vault.total_borrowed = vault.total_borrowed - value;
-            };
+        vault.total_perp_leverage_borrowed = vault.total_perp_leverage_borrowed + value;
+    }
+
+    public fun remove_perp_leverage_borrow(token: String, chain: String, provider: String, value: u256, _cap: Permission) acquires GlobalVault {
+        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
+        if (value > vault.total_perp_leverage_borrowed) {
+            vault.total_perp_leverage_borrowed = 0;
+        } else {
+            vault.total_perp_leverage_borrowed = vault.total_perp_leverage_borrowed - value;
         };
     }
 
-    public fun add_virtual_borrow(token: String, chain: String,provider: String, value: u256, cap: Permission) acquires GlobalVault {
-        {
+    public fun add_virtual_deposit(token: String, chain: String, provider: String, value: u256, _cap: Permission) acquires GlobalVault {
         let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-            vault.virtual_borrowed = vault.virtual_borrowed + value;
+        vault.virtual_deposited = vault.virtual_deposited + value;
+    }
+
+    public fun remove_virtual_deposit(token: String, chain: String, provider: String, value: u256, _cap: Permission) acquires GlobalVault {
+        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
+        if (value > vault.virtual_deposited) {
+            vault.virtual_deposited = 0;
+        } else {
+            vault.virtual_deposited = vault.virtual_deposited - value;
         };
     }
 
-    public fun remove_virtual_borrow(token: String, chain: String,provider: String, value: u256, cap: Permission) acquires GlobalVault {
-        {
+    public fun add_stake(token: String, chain: String, provider: String, value: u256, _cap: Permission) acquires GlobalVault {
         let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-            if(value > vault.virtual_borrowed){
-                vault.virtual_borrowed = 0
-            } else {
-                vault.virtual_borrowed = vault.virtual_borrowed - value;
-            };
+        vault.total_staked = vault.total_staked + value;
+    }
+
+    public fun remove_stake(token: String, chain: String, provider: String, value: u256, _cap: Permission) acquires GlobalVault {
+        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
+        if (value > vault.total_staked) {
+            vault.total_staked = 0;
+        } else {
+            vault.total_staked = vault.total_staked - value;
         };
     }
 
-    public fun add_virtual_deposit(token: String, chain: String,provider: String, value: u256, cap: Permission) acquires GlobalVault {
-        {
+    public fun add_staked_locked_fee(token: String, chain: String, provider: String, value: u256, _cap: Permission) acquires GlobalVault {
         let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-            vault.virtual_deposited = vault.virtual_deposited + value;
-        };
+        vault.total_staked_locked_fee = vault.total_staked_locked_fee + value;
     }
 
-    public fun remove_virtual_deposit(token: String, chain: String,provider: String, value: u256, cap: Permission) acquires GlobalVault {
-        {
+    public fun remove_staked_locked_fee(token: String, chain: String, provider: String, value: u256, _cap: Permission) acquires GlobalVault {
         let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-            if(value > vault.virtual_deposited){
-                vault.virtual_deposited = 0
-            } else {
-                vault.virtual_deposited = vault.virtual_deposited - value;
-            };
-        };
-    }
-
-    public fun add_stake(token: String, chain: String,provider: String, value: u256, cap: Permission) acquires GlobalVault {
-        {
-        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-            vault.total_staked = vault.total_staked + value;
-        };
-    }
-
-    public fun remove_stake(token: String, chain: String,provider: String, value: u256, cap: Permission) acquires GlobalVault {
-        {
-        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-            if(value > vault.total_staked){
-                vault.total_staked = 0
-            } else {
-                vault.total_staked = vault.total_staked - value;
-            };
-        };
-    }
-
-    public fun add_staked_locked_fee(token: String, chain: String,provider: String, value: u256, cap: Permission) acquires GlobalVault {
-        {
-        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-            vault.total_staked_locked_fee = vault.total_staked_locked_fee + value;
-        };
-    }
-
-    public fun remove_staked_locked_fee(token: String, chain: String,provider: String, value: u256, cap: Permission) acquires GlobalVault {
-        {
-        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
+        if (value > vault.total_staked_locked_fee) {
+            vault.total_staked_locked_fee = 0;
+        } else {
             vault.total_staked_locked_fee = vault.total_staked_locked_fee - value;
         };
     }
 
-    public fun add_accumulated_interest(signer: &signer,token: String,chain: String,provider: String,value: u256,cap: Permission): u256 acquires GlobalVault, Permissions {
+    public fun add_accumulated_interest(signer: &signer, token: String, chain: String, provider: String, value: u256, _cap: Permission): u256 acquires GlobalVault, Permissions {
         let vaults = borrow_global_mut<GlobalVault>(@dev);
         let vault = find_vault(vaults, token, chain, provider);
         let storage_address_string = non_user_storage_helper(signer, &vault.storage);
 
-        let mint_amount = value / 1000000000000000000;   // whole-token units
+        let mint_amount = value / SCALE_1E18;
         let interest_fa = TokensCore::mint(
             token, chain, (mint_amount as u64),
             TokensCore::give_permission(&borrow_global<Permissions>(@dev).tokens_core)
         );
-
         TokensCore::deposit(storage_address_string, vault.storage, interest_fa, chain);
 
         vault.total_accumulated_interest = vault.total_accumulated_interest + value;
-
-        value   // or mint_amount, see note below
+        value
     }
 
     public fun update_incentive_index(token: String, chain: String, provider: String, _cap: Permission) acquires GlobalVault {
         let vaults = borrow_global_mut<GlobalVault>(@dev);
         let vault = find_vault(vaults, token, chain, provider);
-        
         if (vault.incentive.period_finish == 0) {
             return
         };
 
         let current_time = timestamp::now_seconds();
-        
         let last_applicable_time = if (current_time < vault.incentive.period_finish) {
             current_time
         } else {
             vault.incentive.period_finish
         };
-        
+
         if (last_applicable_time > vault.incentive.last_update_time) {
             let elapsed = last_applicable_time - vault.incentive.last_update_time;
             let total_rewards_accrued = vault.incentive.reward_rate * (elapsed as u256);
-            let scale = 1000000000000000000;   // 1e18 scale factor
-            
-            // 1. Update Lender index based on active Shares
+
             if (vault.total_shares > 0) {
-                let deposit_rewards = (total_rewards_accrued * vault.incentive.deposit_weight) / 100000000;
-                let reward_per_share = (deposit_rewards * scale) / vault.total_shares;
+                let deposit_rewards = (total_rewards_accrued * vault.incentive.deposit_weight) / RATE_SCALE_1E8;
+                let reward_per_share = (deposit_rewards * SCALE_1E18) / vault.total_shares;
                 vault.incentive.deposit_index = vault.incentive.deposit_index + (reward_per_share as u128);
             };
-
-            // 2. Update Borrower index based on active Debt
             if (vault.total_borrowed > 0) {
-                let borrow_rewards = (total_rewards_accrued * vault.incentive.borrow_weight) / 100000000;
-                let reward_per_borrow = (borrow_rewards * scale) / vault.total_borrowed;
+                let borrow_rewards = (total_rewards_accrued * vault.incentive.borrow_weight) / RATE_SCALE_1E8;
+                let reward_per_borrow = (borrow_rewards * SCALE_1E18) / vault.total_borrowed;
                 vault.incentive.borrow_index = vault.incentive.borrow_index + (reward_per_borrow as u128);
             };
         };
-        
+
         vault.incentive.last_update_time = last_applicable_time;
     }
 
     public fun distribute_rewards(
-        shared: String, 
-        user: vector<u8>, 
-        token: String, 
-        chain: String, 
-        provider: String, 
-        user_shares: u256,              // <--- Lenders now evaluated on LP Shares
-        user_borrowed: u256,            // <--- Borrowers evaluated on physical debt
-        user_last_deposit_index: u128, 
+        shared: String,
+        user: vector<u8>,
+        token: String,
+        chain: String,
+        provider: String,
+        user_shares: u256,
+        user_borrowed: u256,
+        user_last_deposit_index: u128,
         user_last_borrow_index: u128,
         _cap: Permission
     ): (u128, u128) acquires GlobalVault, Permissions {
         let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-        
         if (vault.incentive.period_finish == 0) {
             return (user_last_deposit_index, user_last_borrow_index)
         };
 
-        let scale = 1000000000000000000;   
         let total_rewards_to_mint = 0;
 
-        // Process Lender Rewards
         if (user_shares > 0 && vault.incentive.deposit_index > user_last_deposit_index) {
             let index_diff = vault.incentive.deposit_index - user_last_deposit_index;
-            let lender_reward = (user_shares * (index_diff as u256)) / scale;
+            let lender_reward = (user_shares * (index_diff as u256)) / SCALE_1E18;
             total_rewards_to_mint = total_rewards_to_mint + lender_reward;
         };
 
-        // Process Borrower Rewards
         if (user_borrowed > 0 && vault.incentive.borrow_index > user_last_borrow_index) {
             let index_diff = vault.incentive.borrow_index - user_last_borrow_index;
-            let borrower_reward = (user_borrowed * (index_diff as u256)) / scale;
+            let borrower_reward = (user_borrowed * (index_diff as u256)) / SCALE_1E18;
             total_rewards_to_mint = total_rewards_to_mint + borrower_reward;
         };
 
         if (total_rewards_to_mint > 0) {
             Margin::add_credit(shared, user, total_rewards_to_mint, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
         };
-        
+
         (vault.incentive.deposit_index, vault.incentive.borrow_index)
     }
 
     public fun update(token: String, chain: String, provider: String, _cap: Permission) acquires GlobalVault {
         let vaults = borrow_global_mut<GlobalVault>(@dev);
         let vault = find_vault(vaults, token, chain, provider);
-        
+
         let current_time = timestamp::now_seconds();
         vault.last_update = current_time;
 
         if (vault.incentive.period_finish > 0) {
-            let claim_grace_period_seconds = 2592000; 
-
+            let claim_grace_period_seconds = 2592000;
             if (current_time >= vault.incentive.period_finish + claim_grace_period_seconds) {
                 vault.incentive = Incentive {
                     deployer: @0x0,
@@ -828,133 +896,174 @@ module dev::QiaraLiquidityV119 {
         };
     }
 
-    fun internal_daily_withdraw_limit(token: String, provider_vault: &mut Vault, amount: u256){
+    fun internal_daily_withdraw_limit(token: String, provider_vault: &mut Vault, amount: u256) {
         let now_day = (timestamp::now_seconds() / 86400) as u16;
-        
-        // reset BEFORE check
         if (provider_vault.w_tracker.day != now_day) {
             provider_vault.w_tracker.day = now_day;
             provider_vault.w_tracker.amount = 0;
-            // limit = % of deposits that can leave per day
             let metadata = TokensMetadata::get_coin_metadata_by_symbol(token);
-            provider_vault.w_tracker.limit = provider_vault.total_deposited * 1_000_000 * 100 
-                / (TokensTiers::market_daily_withdraw_limit(TokensMetadata::get_coin_metadata_tier(&metadata)) as u256); 
+            let tier_limit = (TokensTiers::market_daily_withdraw_limit(TokensMetadata::get_coin_metadata_tier(&metadata)) as u256);
+            if (tier_limit > 0) {
+                provider_vault.w_tracker.limit = (provider_vault.total_deposited * RATE_SCALE_1E8) / tier_limit;
+            };
         };
-
-        //assert!(provider_vault.w_tracker.amount + amount <= provider_vault.w_tracker.limit, ERROR_WITHDRAW_LIMIT_EXCEEDED);
         provider_vault.w_tracker.amount = provider_vault.w_tracker.amount + amount;
     }
 
 // =========================================================================
-// PERP PnL SETTLEMENT
-// =========================================================================
-// Called by the perp module to settle trader PnL against the lending vault.
-// Under the "no perp reserve" design, LPs are the direct counterparty:
-//   - winning trade  → vault pays out → total_deposited ↓  → LP ratio ↓
-//   - losing trade   → vault captures → total_deposited ↑  → LP ratio ↑
-//
-// The two audit trackers (total_trader_profit_paid / total_trader_loss_captured)
-// are NOT included in get_total_assets() on purpose — they are markers,
-// not assets. Including them would double-count.
+// PERP PnL SETTLEMENT (Share-Ratio Dilution & Appreciation, No Raw Withdrawals)
 // =========================================================================
 
-/// Pay out a winning trader's profit from the vault.
-///
-/// Withdraws `amount` (1e18-scaled) from the vault's store and deposits it
-/// into the trader's shared storage. Then reduces `total_deposited` — this is
-/// the dilution: every remaining LP's share redeems for slightly less.
-///
-/// `isRaw`: true  → pull from `raw_storage` (real FA tokens)
-///          false → pull from `storage`     (synthetic TokensCore tokens)
-/// Match the value the trader deposited with, so they get the right token type.
-///
-/// Safety: capped at the store's actual liquid balance. Under high utilization
-/// (`total_borrowed` high, `storage` thin) the full payout may not be possible
-/// in one go. The perp module should retry or split; the tracker only records
-/// what was actually paid.
-public fun record_perp_profit(
-    signer: &signer,
-    shared: String,
-    token: String,
-    chain: String,
-    provider: String,
-    amount: u256,
-    _cap: Permission
-) acquires GlobalVault, Permissions {
-    if (amount == 0) { return };
+    /// Settles a winning trader's net profit without withdrawing tokens from vault.storage.
+    /// Mints LP shares at post-dilution NAV into the trader's shared LP store and updates
+    /// Margin deposit so Margin & LP shares remain 1:1. Any profit fee stays in the vault.
+    public fun record_perp_profit(
+        shared: String,
+        token: String,
+        chain: String,
+        provider: String,
+        net_profit_scaled: u256,
+        _cap: Permission
+    ): u256 acquires GlobalVault, GlobalLPCapabilities, Permissions {
+        if (net_profit_scaled == 0) { return 0 };
 
-    let vaults = borrow_global_mut<GlobalVault>(@dev);
-    let vault = find_vault(vaults, token, chain, provider);
-    let storage_address_string = non_user_storage_helper(signer, &vault.storage);
+        let vaults = borrow_global_mut<GlobalVault>(@dev);
+        let vault = find_vault(vaults, token, chain, provider);
+        let total_assets = get_total_assets(vault);
+        let total_shares = vault.total_shares;
 
-    let amount_u64 = (amount / 1000000000000000000 as u64);
-    if (amount_u64 == 0) { return };
+        if (total_assets == 0 || total_shares == 0) { return 0 };
 
-    // Always draws from `storage` — perps no longer touches raw_storage.
-    let store_balance = fungible_asset::balance(vault.storage);
-    if (amount_u64 > store_balance) { amount_u64 = store_balance; };
-    if (amount_u64 == 0) { return };
+        let actual_profit = if (net_profit_scaled >= total_assets) {
+            if (total_assets > SCALE_1E18) { total_assets - SCALE_1E18 } else { 0 }
+        } else {
+            net_profit_scaled
+        };
+        if (actual_profit == 0) { return 0 };
 
-    let actual_amount_scaled = (amount_u64 as u256) * 1000000000000000000;
-    let shared_perm = Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access);
+        let post_lp_assets = total_assets - actual_profit;
+        let shares_to_mint_scaled = (actual_profit * total_shares) / post_lp_assets;
+        let shares_to_mint_u64 = ((shares_to_mint_scaled / SCALE_1E18) as u64);
+        if (shares_to_mint_u64 == 0) { return 0 };
 
-    let profit_fa = TokensCore::withdraw(storage_address_string, vault.storage, amount_u64, chain);
-    let user_store = Shared::ensure_shared_fungible_storage(shared, TokensCore::get_metadata(token), shared_perm);
-    TokensCore::deposit(shared, user_store, profit_fa, chain);
+        let minted_scaled = (shares_to_mint_u64 as u256) * SCALE_1E18;
+        let actual_settled = (minted_scaled * total_assets) / (total_shares + minted_scaled);
 
-    if (actual_amount_scaled >= vault.total_deposited) {
-        vault.total_deposited = 0;
-    } else {
-        vault.total_deposited = vault.total_deposited - actual_amount_scaled;
-    };
+        let vault_address = get_vault_address(&token, &chain, &provider);
+        let lp_caps = borrow_global<GlobalLPCapabilities>(@dev);
+        let cap = table::borrow(&lp_caps.caps, vault_address);
 
-    vault.total_trader_profit_paid = vault.total_trader_profit_paid + actual_amount_scaled;
-}
+        let perms = borrow_global<Permissions>(@dev);
+        let shared_perm = Shared::give_permission(&perms.shared_access);
+        let shared_lp_store = Shared::ensure_shared_fungible_storage(shared, cap.lp_metadata, shared_perm);
 
-/// Book a captured loss for LPs.
-///
-/// The tokens are expected to ALREADY be in the vault's store — the perp
-/// module is responsible for moving them in (from the trader's collateral,
-/// or from an external source). This function only books the gain.
-///
-/// There are two legitimate call sites:
-///   (a) Trader collateral was raw tokens parked outside `total_deposited`
-///       → perp module transfers them into `storage`/`raw_storage`, then
-///         calls this to credit LPs.
-///   (b) Trader collateral was LP shares → do NOT call this. Burn the LP
-///       shares instead (via a `withdraw_token`-style path with
-///       `net_scaled = 0`). Burning shares reduces `total_shares`, which
-///       raises the ratio for remaining LPs — that IS the loss capture.
-///       Calling `record_perp_loss` on top would double-count.
-public fun record_perp_loss(
-    token: String,
-    chain: String,
-    provider: String,
-    amount: u256,
-    _cap: Permission
-) acquires GlobalVault {
-    if (amount == 0) { return };
+        let shares_fa = fungible_asset::mint(&cap.mint_ref, shares_to_mint_u64);
+        fungible_asset::deposit(shared_lp_store, shares_fa);
 
-    let vaults = borrow_global_mut<GlobalVault>(@dev);
-    let vault = find_vault(vaults, token, chain, provider);
+        vault.total_shares = total_shares + minted_scaled;
+        vault.total_deposited = vault.total_deposited + actual_settled;
+        vault.total_trader_profit_paid = vault.total_trader_profit_paid + actual_settled;
 
-    vault.total_deposited = vault.total_deposited + amount;
-    vault.total_trader_loss_captured = vault.total_trader_loss_captured + amount;
-}
+        Margin::p_add_deposit(
+            shared, token, chain, provider, actual_settled,
+            Margin::give_permission(&perms.margin)
+        );
+
+        actual_settled
+    }
+
+    /// Burns up to `loss_scaled` worth of the user's LP shares in `(token, chain, provider)`.
+    /// Keeps vault.storage backed 1:1 while raising LP share price. Returns actual absorbed
+    /// amount (1e18-scaled 9-dec units); any shortfall is handled as `perp_debt` by Perps.
+    public fun absorb_perp_loss(
+        shared: String,
+        token: String,
+        chain: String,
+        provider: String,
+        loss_scaled: u256,
+        _cap: Permission
+    ): u256 acquires GlobalVault, GlobalLPCapabilities, Permissions {
+        if (loss_scaled == 0) { return 0 };
+
+        let vaults = borrow_global_mut<GlobalVault>(@dev);
+        if (!table::contains(&vaults.balances, token)) { return 0 };
+        let token_table = table::borrow_mut(&mut vaults.balances, token);
+        if (!map::contains_key(token_table, &chain)) { return 0 };
+        let chain_map = map::borrow_mut(token_table, &chain);
+        if (!map::contains_key(chain_map, &provider)) { return 0 };
+        let vault = map::borrow_mut(chain_map, &provider);
+
+        let total_assets = get_total_assets(vault);
+        let total_shares = vault.total_shares;
+        if (total_assets == 0 || total_shares == 0) { return 0 };
+
+        let vault_address = get_vault_address(&token, &chain, &provider);
+        let lp_caps = borrow_global<GlobalLPCapabilities>(@dev);
+        if (!table::contains(&lp_caps.caps, vault_address)) { return 0 };
+        let cap = table::borrow(&lp_caps.caps, vault_address);
+
+        let perms = borrow_global<Permissions>(@dev);
+        let shared_perm = Shared::give_permission(&perms.shared_access);
+        let derived_address = Shared::return_shared_derived_address(shared);
+        let shared_lp_store = Shared::ensure_shared_fungible_storage(shared, cap.lp_metadata, shared_perm);
+
+        let primary_balance = primary_fungible_store::balance(derived_address, cap.lp_metadata);
+        let custom_balance = fungible_asset::balance(shared_lp_store);
+        let user_lp_balance = primary_balance + custom_balance;
+        if (user_lp_balance == 0) { return 0 };
+
+        let shares_to_burn_scaled = (loss_scaled * total_shares) / total_assets;
+        let shares_to_burn_u64 = ((shares_to_burn_scaled / SCALE_1E18) as u64);
+        if (shares_to_burn_u64 == 0 && loss_scaled > 0) {
+            shares_to_burn_u64 = 1;
+        };
+        if (shares_to_burn_u64 > user_lp_balance) {
+            shares_to_burn_u64 = user_lp_balance;
+        };
+        if (shares_to_burn_u64 == 0) { return 0 };
+
+        let burned_scaled = (shares_to_burn_u64 as u256) * SCALE_1E18;
+        if (burned_scaled > total_shares) {
+            burned_scaled = total_shares;
+        };
+
+        let actual_loss_scaled = (burned_scaled * total_assets) / total_shares;
+        let shares_fa = withdraw_lp_from_shared(shared, cap, shared_perm, shares_to_burn_u64);
+        fungible_asset::burn(&cap.burn_ref, shares_fa);
+
+        vault.total_shares = total_shares - burned_scaled;
+        if (actual_loss_scaled >= vault.total_deposited) {
+            vault.total_deposited = 0;
+        } else {
+            vault.total_deposited = vault.total_deposited - actual_loss_scaled;
+        };
+        vault.total_trader_loss_captured = vault.total_trader_loss_captured + actual_loss_scaled;
+
+        Margin::p_remove_deposit(
+            shared, token, chain, provider, actual_loss_scaled,
+            Margin::give_permission(&perms.margin)
+        );
+
+        actual_loss_scaled
+    }
 
 // === PUBLIC VIEWS === //
     #[view]
-    public fun return_raw_data_vault(token: String, chain: String,provider: String): (u256,u256,u256,u256) acquires GlobalVault {
-        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-        let data = get_vault_data(token, chain, provider, vault);
-        return (data.utilization,  data.qiara_native_apr, data.final_lend_rate, data.final_borrow_rate)
+    public fun return_raw_data_vault(token: String, chain: String, provider: String): (u256, u256, u256, u256) acquires GlobalVault {
+        let vault = find_vault_ro(borrow_global<GlobalVault>(@dev), &token, &chain, &provider);
+        let data = get_vault_data(token, vault);
+        (data.utilization, data.qiara_native_apr, data.final_lend_rate, data.final_borrow_rate)
     }
-    #[view]
-    public fun return_raw_vault(token: String,chain: String,provider: String): (u256, u256, u256, u256, u256, u256, u256, u256, u256, u256, u64) acquires GlobalVault {
-        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
 
-        return (
-            ((vault.total_deposited + vault.virtual_deposited) - (vault.total_borrowed + vault.virtual_borrowed)), // total_liquidity
+    #[view]
+    public fun return_raw_vault(token: String, chain: String, provider: String): (u256, u256, u256, u256, u256, u256, u256, u256, u256, u256, u64) acquires GlobalVault {
+        let vault = find_vault_ro(borrow_global<GlobalVault>(@dev), &token, &chain, &provider);
+        let total_supply = vault.total_deposited + vault.virtual_deposited;
+        let total_debt = vault.total_borrowed + vault.virtual_borrowed;
+        let liquidity = if (total_supply > total_debt) { total_supply - total_debt } else { 0 };
+
+        (
+            liquidity,
             vault.total_borrowed,
             vault.total_deposited,
             vault.total_staked,
@@ -969,25 +1078,26 @@ public fun record_perp_loss(
     }
 
     #[view]
-    public fun return_raw_vault_incentive(token: String, chain: String,provider: String): (u64, u64, u256) acquires GlobalVault {
-        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-        
-        return (vault.incentive.period_finish, vault.incentive.last_update_time, vault.incentive.reward_rate)
+    public fun return_raw_vault_incentive(token: String, chain: String, provider: String): (u64, u64, u256) acquires GlobalVault {
+        let vault = find_vault_ro(borrow_global<GlobalVault>(@dev), &token, &chain, &provider);
+        (vault.incentive.period_finish, vault.incentive.last_update_time, vault.incentive.reward_rate)
     }
 
     #[view]
-    public fun return_storage(token: String, chain: String,provider: String): Object<FungibleStore> acquires GlobalVault {
-        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
-        return vault.storage
+    public fun return_perp_leverage_borrowed(token: String, chain: String, provider: String): u256 acquires GlobalVault {
+        let vault = find_vault_ro(borrow_global<GlobalVault>(@dev), &token, &chain, &provider);
+        vault.total_perp_leverage_borrowed
+    }
+
+    #[view]
+    public fun return_storage(token: String, chain: String, provider: String): Object<FungibleStore> acquires GlobalVault {
+        let vault = find_vault_ro(borrow_global<GlobalVault>(@dev), &token, &chain, &provider);
+        vault.storage
     }
 
     #[view]
     public fun return_lp_metadata(token: String, chain: String, provider: String): Object<Metadata> acquires GlobalLPCapabilities {
-        let vault_seed = *String::bytes(&token);
-        vector::append(&mut vault_seed, *String::bytes(&chain));
-        vector::append(&mut vault_seed, *String::bytes(&provider));
-        let vault_address = account::create_resource_address(&@dev, vault_seed);
-
+        let vault_address = get_vault_address(&token, &chain, &provider);
         let lp_caps = borrow_global<GlobalLPCapabilities>(@dev);
         let cap = table::borrow(&lp_caps.caps, vault_address);
         cap.lp_metadata
@@ -1006,21 +1116,23 @@ public fun record_perp_loss(
         while (token_idx < len) {
             let token = *vector::borrow(&tokens, token_idx);
             if (table::contains(&vaults.balances, token)) {
-                vector::push_back(&mut all_tokens, token);
-                
                 let token_table = table::borrow(&vaults.balances, token);
                 let chains = map::keys(token_table);
-                
-                vector::append(&mut all_chains, chains);
-                
                 let num_chains = vector::length(&chains);
                 let chain_idx = 0;
+
                 while (chain_idx < num_chains) {
                     let chain = *vector::borrow(&chains, chain_idx);
                     let providers_map = map::borrow(token_table, &chain);
-                    
-                    vector::append(&mut all_providers, map::keys(providers_map));
-                    
+                    let providers = map::keys(providers_map);
+                    let num_providers = vector::length(&providers);
+                    let p_idx = 0;
+                    while (p_idx < num_providers) {
+                        vector::push_back(&mut all_tokens, token);
+                        vector::push_back(&mut all_chains, chain);
+                        vector::push_back(&mut all_providers, *vector::borrow(&providers, p_idx));
+                        p_idx = p_idx + 1;
+                    };
                     chain_idx = chain_idx + 1;
                 };
             };
@@ -1033,50 +1145,122 @@ public fun record_perp_loss(
     #[view]
     public fun return_vaults(tokens: vector<String>): Map<String, Map<String, Map<String, FullVault>>> acquires GlobalVault {
         let vaults = borrow_global<GlobalVault>(@dev);
-        let map = map::new<String, Map<String, Map<String, FullVault>>>();
+        let out = map::new<String, Map<String, Map<String, FullVault>>>();
         let len = vector::length(&tokens);
 
         while (len > 0) {
             let token = *vector::borrow(&tokens, len - 1);
             if (table::contains(&vaults.balances, token)) {
                 let token_table = table::borrow(&vaults.balances, token);
-                
                 let new_chain_map = map::new<String, Map<String, FullVault>>();
                 let chains = map::keys(token_table);
                 let num_chains = vector::length(&chains);
                 let chain_idx = 0;
-                
+
                 while (chain_idx < num_chains) {
                     let chain = *vector::borrow(&chains, chain_idx);
                     let providers_map = map::borrow(token_table, &chain);
-                    
                     let new_provider_map = map::new<String, FullVault>();
                     let providers = map::keys(providers_map);
                     let num_providers = vector::length(&providers);
                     let provider_idx = 0;
-                    
+
                     while (provider_idx < num_providers) {
                         let provider = *vector::borrow(&providers, provider_idx);
                         let vault = map::borrow(providers_map, &provider);
-                        
-                        let data = get_vault_data(token, chain, provider, vault);
-                        let full_vault = FullVault {
-                            vault: *vault,
-                            data
-                        };
-                        map::add(&mut new_provider_map, provider, full_vault);
+                        let data = get_vault_data(token, vault);
+                        map::add(&mut new_provider_map, provider, FullVault { vault: *vault, data });
                         provider_idx = provider_idx + 1;
                     };
-                    
+
                     map::add(&mut new_chain_map, chain, new_provider_map);
                     chain_idx = chain_idx + 1;
                 };
-                
-                map::upsert(&mut map, token, new_chain_map);
+
+                map::upsert(&mut out, token, new_chain_map);
             };
             len = len - 1;
         };
-        return map
+        out
+    }
+
+    #[view]
+    public fun preview_withdraw_math(
+        shared: String,
+        token: String,
+        chain: String,
+        provider: String,
+        amount: u64
+    ): (u64, u64, bool, u64, u64, bool) acquires GlobalVault, GlobalLPCapabilities, Permissions {
+        let vaults = borrow_global<GlobalVault>(@dev);
+        let vault = find_vault_ro(vaults, &token, &chain, &provider);
+
+        let raw_scaled = (amount as u256) * SCALE_1E18;
+        let total_assets = get_total_assets(vault);
+        let total_shares = vault.total_shares;
+
+        let shares_to_burn_scaled = if (total_assets == 0 || total_shares == 0) {
+            raw_scaled
+        } else {
+            (raw_scaled * total_shares) / total_assets
+        };
+        let shares_to_burn_u64 = ((shares_to_burn_scaled / SCALE_1E18) as u64);
+
+        let user_lp_balance = get_shared_lp_balance(shared, token, chain, provider);
+        let has_enough_shares = user_lp_balance >= shares_to_burn_u64;
+
+        let vault_underlying_balance = fungible_asset::balance(vault.storage);
+        let has_enough_liquidity = vault_underlying_balance >= amount;
+
+        (
+            shares_to_burn_u64,
+            user_lp_balance,
+            has_enough_shares,
+            amount,
+            vault_underlying_balance,
+            has_enough_liquidity
+        )
+    }
+
+    #[view]
+    public fun get_shared_lp_balance(shared: String, token: String, chain: String, provider: String): u64 acquires GlobalLPCapabilities, Permissions {
+        let vault_address = get_vault_address(&token, &chain, &provider);
+        if (!exists<GlobalLPCapabilities>(@dev)) {
+            return 0
+        };
+
+        let lp_caps = borrow_global<GlobalLPCapabilities>(@dev);
+        if (!table::contains(&lp_caps.caps, vault_address)) {
+            return 0
+        };
+        let cap = table::borrow(&lp_caps.caps, vault_address);
+
+        let derived_address = Shared::return_shared_derived_address(shared);
+        if (derived_address == @0x0) {
+            return 0
+        };
+
+        let primary = primary_fungible_store::balance(derived_address, cap.lp_metadata);
+        let shared_perm = Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access);
+        let custom_store = Shared::ensure_shared_fungible_storage(shared, cap.lp_metadata, shared_perm);
+        let custom = fungible_asset::balance(custom_store);
+        primary + custom
+    }
+
+    #[view]
+    public fun get_shared_underlying_balance(shared: String, token: String): u64 {
+        let derived_address = Shared::return_shared_derived_address(shared);
+        if (derived_address == @0x0) {
+            return 0
+        };
+        primary_fungible_store::balance(derived_address, TokensCore::get_metadata(token))
+    }
+
+    #[view]
+    public fun get_all_shared_balances(shared: String, token: String, chain: String, provider: String): (u64, u64) acquires GlobalLPCapabilities, Permissions {
+        let lp_balance = get_shared_lp_balance(shared, token, chain, provider);
+        let underlying_balance = get_shared_underlying_balance(shared, token);
+        (lp_balance, underlying_balance)
     }
 
     #[view]
@@ -1086,23 +1270,17 @@ public fun record_perp_loss(
         if (positive_supply == 0 || negative_supply == 0) {
             0
         } else {
-            ((negative_supply * 100_000_000) / positive_supply)
+            (negative_supply * RATE_SCALE_1E8) / positive_supply
         }
     }
 
-    /// Returns (profit_paid, loss_captured) for the vault. Both cumulative, both
-    /// 1e18-scaled. Net LP impact of perp activity = loss_captured − profit_paid.
     #[view]
-    public fun return_perp_pnl_stats(
-        token: String,
-        chain: String,
-        provider: String
-    ): (u256, u256) acquires GlobalVault {
-        let vault = find_vault(borrow_global_mut<GlobalVault>(@dev), token, chain, provider);
+    public fun return_perp_pnl_stats(token: String, chain: String, provider: String): (u256, u256) acquires GlobalVault {
+        let vault = find_vault_ro(borrow_global<GlobalVault>(@dev), &token, &chain, &provider);
         (vault.total_trader_profit_paid, vault.total_trader_loss_captured)
     }
 
-struct UserRewardDetail has copy, drop, store {
+    struct UserRewardDetail has copy, drop, store {
         token: String,
         chain: String,
         provider: String,
@@ -1118,19 +1296,16 @@ struct UserRewardDetail has copy, drop, store {
         token: String,
         chain: String,
         provider: String
-    ): (u256, u256, u256) acquires GlobalLPCapabilities {
-        let scale: u256 = 1000000000000000000;
-
+    ): (u256, u256, u256) acquires GlobalLPCapabilities, Permissions {
         let (
-            user_deposited, user_borrowed, _user_virtual_deposited, _user_virtual_borrowed, _user_staked,
-            stored_user_rewards, _user_interest, _user_interest_index,
+            user_deposited, user_borrowed, _, _, _,
+            stored_user_rewards, _, _,
             user_incentive_deposit_index, user_incentive_borrow_index,
-            _user_stake_locked_fee, _user_stake_lock, _user_last_interacted
+            _, _, _
         ) = Margin::get_user_raw_balance(shared, token, chain, provider);
 
-        // 1. Realized LP share yield (provider rewards + borrow interest)
         let user_lp_u64 = get_shared_lp_balance(shared, token, chain, provider);
-        let user_shares_scaled = (user_lp_u64 as u256) * scale;
+        let user_shares_scaled = (user_lp_u64 as u256) * SCALE_1E18;
         let total_assets = get_total_assets(vault);
         let redeemable_assets = if (vault.total_shares > 0) {
             (user_shares_scaled * total_assets) / vault.total_shares
@@ -1143,7 +1318,6 @@ struct UserRewardDetail has copy, drop, store {
             0
         };
 
-        // 2. Pending incentive credits up to current second
         let pending_incentive_credits: u256 = 0;
         if (vault.incentive.period_finish != 0) {
             let current_time = timestamp::now_seconds();
@@ -1159,22 +1333,22 @@ struct UserRewardDetail has copy, drop, store {
                 let elapsed = last_applicable - vault.incentive.last_update_time;
                 let total_accrued = vault.incentive.reward_rate * (elapsed as u256);
                 if (vault.total_shares > 0) {
-                    let dep_rew = (total_accrued * vault.incentive.deposit_weight) / 100000000;
-                    dep_idx = dep_idx + ((dep_rew * scale / vault.total_shares) as u128);
+                    let dep_rew = (total_accrued * vault.incentive.deposit_weight) / RATE_SCALE_1E8;
+                    dep_idx = dep_idx + ((dep_rew * SCALE_1E18 / vault.total_shares) as u128);
                 };
                 if (vault.total_borrowed > 0) {
-                    let bor_rew = (total_accrued * vault.incentive.borrow_weight) / 100000000;
-                    bor_idx = bor_idx + ((bor_rew * scale / vault.total_borrowed) as u128);
+                    let bor_rew = (total_accrued * vault.incentive.borrow_weight) / RATE_SCALE_1E8;
+                    bor_idx = bor_idx + ((bor_rew * SCALE_1E18 / vault.total_borrowed) as u128);
                 };
             };
 
-            if (user_deposited > 0 && dep_idx > (user_incentive_deposit_index as u128)) {
+            if (user_shares_scaled > 0 && dep_idx > (user_incentive_deposit_index as u128)) {
                 let diff = dep_idx - (user_incentive_deposit_index as u128);
-                pending_incentive_credits = pending_incentive_credits + ((user_deposited * (diff as u256)) / scale);
+                pending_incentive_credits = pending_incentive_credits + ((user_shares_scaled * (diff as u256)) / SCALE_1E18);
             };
             if (user_borrowed > 0 && bor_idx > (user_incentive_borrow_index as u128)) {
                 let diff = bor_idx - (user_incentive_borrow_index as u128);
-                pending_incentive_credits = pending_incentive_credits + ((user_borrowed * (diff as u256)) / scale);
+                pending_incentive_credits = pending_incentive_credits + ((user_borrowed * (diff as u256)) / SCALE_1E18);
             };
         };
 
@@ -1182,9 +1356,7 @@ struct UserRewardDetail has copy, drop, store {
     }
 
     #[view]
-    public fun get_user_all_rewards(
-        shared: String
-    ): (u256, u256, u256, u256, vector<UserRewardDetail>) acquires GlobalVault, GlobalLPCapabilities {
+    public fun get_user_all_rewards(shared: String): (u256, u256, u256, u256, vector<UserRewardDetail>) acquires GlobalVault, GlobalLPCapabilities, Permissions {
         let vaults = borrow_global<GlobalVault>(@dev);
         let (tokens, chains, providers) = Margin::return_user_position_keys(shared);
 
@@ -1206,7 +1378,6 @@ struct UserRewardDetail has copy, drop, store {
                     let chain_map = map::borrow(token_table, &chain);
                     if (map::contains_key(chain_map, &provider)) {
                         let vault = map::borrow(chain_map, &provider);
-
                         let (lp_share_yield, pending_incentive_credits, stored_user_rewards) =
                             compute_user_rewards_for_vault(vault, shared, token, chain, provider);
 
@@ -1244,39 +1415,30 @@ struct UserRewardDetail has copy, drop, store {
 
     #[view]
     public fun calculate_minimal_apr(id: u8, utilization: u256): (u256, u256, u256) {
-        let raw_utilization = utilization; // 100% = 100_000_000
-        let u = utilization / 10000;       // 100% = 10_000
+        let raw_utilization = utilization;
+        let u = utilization / 10000;
         let utilx4 = u * u * u * u;
         let qiara_base_apr = (TokensTiers::market_base_lending_apr(id) as u256);
 
         let slashing = 1_000_000_000;
         if (id == 254) {
-            slashing = slashing - 100_000_000;
+            slashing = slashing - RATE_SCALE_1E8;
         } else if (id != 255) {
-            slashing = slashing - 100_000_000 - ((id as u256) * 100_000_000);
+            slashing = slashing - RATE_SCALE_1E8 - ((id as u256) * RATE_SCALE_1E8);
         };
 
         let x = (qiara_base_apr * utilx4) / 1_000_000;
         let base_curve = (x / slashing) + qiara_base_apr;
         let borrow_apr = (base_curve * (u / 50)) / 100 + base_curve;
 
-        // Real lender APR = borrow_apr * utilization * lender_share (e.g. 75% or 25%)
-        let lender_share_bps: u256 = 75; // change to 25 if you want lenders to get 1/4 of borrow interest
-        let final_apr = (borrow_apr * raw_utilization * lender_share_bps) / (100_000_000 * 100);
+        let lender_share_bps: u256 = 75;
+        let final_apr = (borrow_apr * raw_utilization * lender_share_bps) / (RATE_SCALE_1E8 * 100);
 
-        return (qiara_base_apr, final_apr, borrow_apr)
+        (qiara_base_apr, final_apr, borrow_apr)
     }
 
-// === MUT RETURNS === //
-
-
-    /// 🟢 1. Helper to borrow an existing vault (Takes 4 arguments - No &signer needed!)
-    fun find_vault(
-        vaults: &mut GlobalVault, 
-        token: String, 
-        chain: String, 
-        provider: String
-    ): &mut Vault {
+// === INTERNAL HELPERS === //
+    fun find_vault(vaults: &mut GlobalVault, token: String, chain: String, provider: String): &mut Vault {
         assert!(table::contains(&vaults.balances, token), ERROR_VAULT_DOES_NOT_EXIST);
         let token_table = table::borrow_mut(&mut vaults.balances, token);
         assert!(map::contains_key(token_table, &chain), ERROR_VAULT_DOES_NOT_EXIST);
@@ -1285,16 +1447,24 @@ struct UserRewardDetail has copy, drop, store {
         map::borrow_mut(chain_map, &provider)
     }
 
-    /// 🟢 2. Creation helper called ONLY by initialization functions (Takes 5 arguments with admin: &signer)
+    fun find_vault_ro(vaults: &GlobalVault, token: &String, chain: &String, provider: &String): &Vault {
+        assert!(table::contains(&vaults.balances, *token), ERROR_VAULT_DOES_NOT_EXIST);
+        let token_table = table::borrow(&vaults.balances, *token);
+        assert!(map::contains_key(token_table, chain), ERROR_VAULT_DOES_NOT_EXIST);
+        let chain_map = map::borrow(token_table, chain);
+        assert!(map::contains_key(chain_map, provider), ERROR_VAULT_DOES_NOT_EXIST);
+        map::borrow(chain_map, provider)
+    }
+
     fun create_vault_internal(
         admin: &signer,
-        vaults: &mut GlobalVault, 
-        token: String, 
-        chain: String, 
+        vaults: &mut GlobalVault,
+        token: String,
+        chain: String,
         provider: String
     ) acquires GlobalLPCapabilities {
         ChainTypes::ensure_valid_chain_name(chain);
-        
+
         let synthetic_metadata = TokensCore::get_metadata(token);
         let raw_metadata = if (chain == utf8(b"Aptos")) {
             let addr_str = TokensType::get_token_address_from_name(chain, token);
@@ -1318,11 +1488,10 @@ struct UserRewardDetail has copy, drop, store {
 
         let chain_map = map::borrow_mut(token_table, &chain);
         if (!map::contains_key(chain_map, &provider)) {
-            // 1. Initialize LP Token Object
             let lp_seed = *String::bytes(&token);
             vector::append(&mut lp_seed, *String::bytes(&chain));
             vector::append(&mut lp_seed, *String::bytes(&provider));
-            vector::append(&mut lp_seed, b"-V119-LP"); // 🟢 Unique seed for V119
+            vector::append(&mut lp_seed, b"-V120-LP");
 
             let lp_constructor_ref = object::create_named_object(admin, lp_seed);
             let lp_object_signer = object::generate_signer(&lp_constructor_ref);
@@ -1352,18 +1521,13 @@ struct UserRewardDetail has copy, drop, store {
             let lp_metadata = object::object_from_constructor_ref<Metadata>(&lp_constructor_ref);
             let vault_extend_ref = object::generate_extend_ref(&lp_constructor_ref);
 
-            // 2. Create Stores Owned by the LP Object
             let store_constructor_ref = object::create_object_from_account(&lp_object_signer);
             let vault_store = fungible_asset::create_store(&store_constructor_ref, synthetic_metadata);
 
             let raw_constructor_ref = object::create_object_from_account(&lp_object_signer);
             let raw_vault_store = fungible_asset::create_store(&raw_constructor_ref, raw_metadata);
 
-            let vault_seed = *String::bytes(&token);
-            vector::append(&mut vault_seed, *String::bytes(&chain));
-            vector::append(&mut vault_seed, *String::bytes(&provider));
-            let vault_address = account::create_resource_address(&@dev, vault_seed);
-
+            let vault_address = get_vault_address(&token, &chain, &provider);
             let lp_caps = borrow_global_mut<GlobalLPCapabilities>(@dev);
             table::add(&mut lp_caps.caps, vault_address, LPCapabilities {
                 mint_ref,
@@ -1372,7 +1536,6 @@ struct UserRewardDetail has copy, drop, store {
                 vault_extend_ref,
             });
 
-            // 3. Register Vault
             map::add(chain_map, provider, Vault {
                 last_update: timestamp::now_seconds(),
                 total_shares: 0,
@@ -1381,11 +1544,12 @@ struct UserRewardDetail has copy, drop, store {
                 total_accumulated_interest: 0,
                 virtual_deposited: 0,
                 virtual_borrowed: 0,
+                total_perp_leverage_borrowed: 0,
                 total_borrowed: 0,
                 total_deposited: 0,
                 total_staked_locked_fee: 0,
-                total_trader_profit_paid: 0,      // 🟢 NEW
-                total_trader_loss_captured: 0,    // 🟢 NEW
+                total_trader_profit_paid: 0,
+                total_trader_loss_captured: 0,
                 w_tracker: WithdrawTracker { day: ((timestamp::now_seconds() / 86400) as u16), amount: 0, limit: 0 },
                 storage: vault_store,
                 raw_storage: raw_vault_store,
@@ -1404,47 +1568,51 @@ struct UserRewardDetail has copy, drop, store {
         };
     }
 
-    // Dynamic calculator helper for Data metrics
-    fun get_vault_data(token: String, chain: String, provider: String, vault: &Vault): Data {
+    fun get_vault_data(token: String, vault: &Vault): Data {
         let metadata = TokensMetadata::get_coin_metadata_by_symbol(token);
         let id = (TokensMetadata::get_coin_metadata_tier(&metadata) as u8);
-        
+
         let utilization = get_utilization_ratio(
             vault.total_deposited,
             vault.virtual_deposited,
             vault.total_borrowed,
             vault.virtual_borrowed,
-            0 
+            0
         );
-        
-        
-        let (qiara_base_apr,final_lend_rate, final_borrow_rate) = calculate_minimal_apr(id,utilization,
-        );
-        
+
+        let (qiara_base_apr, final_lend_rate, final_borrow_rate) = calculate_minimal_apr(id, utilization);
         Data {
-            utilization: (utilization),
-            qiara_native_apr: (qiara_base_apr),
-            final_lend_rate: (final_lend_rate),
-            final_borrow_rate: (final_borrow_rate)
+            utilization,
+            qiara_native_apr: qiara_base_apr,
+            final_lend_rate,
+            final_borrow_rate,
         }
     }
 
-    // === NEW HELPER: Standardizes Asset Accumulation pricing calculation ===
     fun get_total_assets(vault: &Vault): u256 {
-        vault.total_deposited + vault.total_accumulated_interest + vault.total_native_accumulated_rewards + vault.total_staked_locked_fee + vault.total_staked
+        let positive = vault.total_deposited
+            + vault.total_accumulated_interest
+            + vault.total_native_accumulated_rewards
+            + vault.total_staked_locked_fee
+            + vault.total_staked
+            + vault.total_trader_loss_captured;
+
+        if (positive > vault.total_trader_profit_paid) {
+            positive - vault.total_trader_profit_paid
+        } else {
+            0
+        }
     }
 
-    /// Converts a hex string representation of an address (with or without '0x') to an actual address type.
     fun string_to_address(s: &String): address {
         let bytes = String::bytes(s);
         let len = vector::length(bytes);
         let start = 0;
-        
-        // Strip out the "0x" or "0X" prefix if present
+
         if (len > 2 && *vector::borrow(bytes, 0) == 48 && (*vector::borrow(bytes, 1) == 120 || *vector::borrow(bytes, 1) == 88)) {
             start = 2;
         };
-        
+
         let hex_bytes = vector::empty<u8>();
         let i = start;
         while (i < len) {
@@ -1452,12 +1620,9 @@ struct UserRewardDetail has copy, drop, store {
             i = i + 1;
         };
 
-        // If the hex string has an odd length, prepend a '0'
         if (vector::length(&hex_bytes) % 2 != 0) {
             vector::insert(&mut hex_bytes, 0, 48);
         };
-
-        // Pad with '0' characters until we have exactly 64 hex characters (32 bytes)
         while (vector::length(&hex_bytes) < 64) {
             vector::insert(&mut hex_bytes, 0, 48);
         };
@@ -1476,10 +1641,9 @@ struct UserRewardDetail has copy, drop, store {
     }
 
     fun hex_char_to_val(c: u8): u8 {
-        if (c >= 48 && c <= 57) { c - 48 } // '0'..'9'
-        else if (c >= 97 && c <= 102) { c - 97 + 10 } // 'a'..'f'
-        else if (c >= 65 && c <= 70) { c - 65 + 10 } // 'A'..'F'
+        if (c >= 48 && c <= 57) { c - 48 }
+        else if (c >= 97 && c <= 102) { c - 97 + 10 }
+        else if (c >= 65 && c <= 70) { c - 65 + 10 }
         else { 0 }
     }
-
 }

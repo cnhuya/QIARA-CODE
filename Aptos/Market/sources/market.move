@@ -1,4 +1,4 @@
-module dev::QiaraVaultsV121 {
+module dev::QiaraVaultsV122 {
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::timestamp;
@@ -18,20 +18,20 @@ module dev::QiaraVaultsV121 {
     use aptos_framework::coin;
     use aptos_framework::aptos_coin::AptosCoin;
 
-    use dev::QiaraTokensCoreV97::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
-    use dev::QiaraTokensOmnichainV97::{Self as TokensOmnichain};
-    use dev::QiaraTokensMetadataV97::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
-    use dev::QiaraTokensTiersV97::{Self as TokensTiers};
-    use dev::QiaraWrapperGateV97::{Self as WrapperGate};
+    use dev::QiaraTokensCoreV98::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
+    use dev::QiaraTokensOmnichainV98::{Self as TokensOmnichain};
+    use dev::QiaraTokensMetadataV98::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
+    use dev::QiaraTokensTiersV98::{Self as TokensTiers};
+    use dev::QiaraWrapperGateV98::{Self as WrapperGate};
 
-    use dev::QiaraMarginV97::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRanksV97::{Self as Points, Access as PointsAccess};
-    use dev::QiaraRIV97::{Self as RI};
-    use dev::QiaraBurnedQiaraV97::{Self as BurnedQiara};
+    use dev::QiaraMarginV98::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRanksV98::{Self as Points, Access as PointsAccess};
+    use dev::QiaraRIV98::{Self as RI};
+    use dev::QiaraBurnedQiaraV98::{Self as BurnedQiara};
 
-    use dev::QiaraTokenTypesV97::{Self as TokensTypes};
-    use dev::QiaraChainTypesV97::{Self as ChainTypes};
-    use dev::QiaraProviderTypesV97::{Self as ProviderTypes};
+    use dev::QiaraTokenTypesV98::{Self as TokensTypes};
+    use dev::QiaraChainTypesV98::{Self as ChainTypes};
+    use dev::QiaraProviderTypesV98::{Self as ProviderTypes};
 
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraCapabilitiesV26::{Self as capabilities};
@@ -40,8 +40,8 @@ module dev::QiaraVaultsV121 {
 
     use dev::QiaraGasV16::{Self as Gas, Access as GasAccess};
 
-    use dev::QiaraLiquidityV119::{Self as Liquidity, Access as LiquidityAccess};
-    use dev::QiaraTokenVaultsV119::{Self as TokenVaults, Access as TokenVaultsAccess};
+    use dev::QiaraLiquidityV120::{Self as Liquidity, Access as LiquidityAccess};
+    use dev::QiaraTokenVaultsV120::{Self as TokenVaults, Access as TokenVaultsAccess};
 
     use dev::QiaraGenesisV4::{Self as Genesis};
     use dev::QiaraNonceV4::{Self as Nonce};
@@ -364,6 +364,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
 
     public fun c_bridge_unstake(validator: &signer, shared: String, sender: vector<u8>, token: String, chain: String, provider: String, amount: u64, permission: Permission ) acquires Permissions {
         //let sender = bcs::to_bytes(&signer::address_of(validator));
+        let _ = Oracle::get_fresh_price(token);
         let amount_u256 = (amount as u256) * 1000000000000000000;
 
         let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
@@ -461,6 +462,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
     amount: u64,
     permission: Permission
 ) acquires Permissions {
+    let _ = Oracle::get_fresh_price(token);
     let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee, last_update,) = Liquidity::return_raw_vault(token, chain, provider);
 
     let amount_u256 = (amount as u256) * 1000000000000000000;
@@ -533,6 +535,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
 }
     // Recipient needs to be address here, in case permissioneless user wants to borrow to existing Supra wallet.
     public fun c_bridge_borrow(validator: &signer, shared: String, sender: vector<u8>,token: String, chain: String, provider: String, amount: u64, permission: Permission) acquires Permissions {
+        let _ = Oracle::get_fresh_price(token);
         let amount_u256 = (amount as u256)*1000000000000000000;
 
         let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update) = Liquidity::return_raw_vault(token, chain, provider);
@@ -1014,6 +1017,7 @@ public entry fun stake_raw(
     }
 
     public entry fun unstake(signer: &signer, shared: String, token: String, chain: String, provider: String, amount: u64) acquires Permissions {
+        let _ = Oracle::get_fresh_price(token);
         let sender = bcs::to_bytes(&signer::address_of(signer));
         let amount_u256 = (amount as u256) * 1000000000000000000;
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
@@ -1068,38 +1072,6 @@ public entry fun stake_raw(
         Event::emit_market_event(utf8(b"Unstake"), data);
     }
 
-    public entry fun swap_credit_to(signer: &signer, shared: String, token: String, chain: String, provider: String, amount: u256) acquires Permissions {
-        Shared::assert_is_sub_owner(shared, bcs::to_bytes(&signer::address_of(signer)));
-        let (user_credits, isPositive) = Margin::get_user_credit(shared);
-        assert!(isPositive, ERROR_NOT_ENOUGH_CREDITS);
-        assert!(user_credits >= amount, ERROR_NOT_ENOUGH_CREDITS);
-  
-        // 1. Retrieve the swap fee (stored as 100 for 1%)
-        let credit_swap_fee = storage::expect_u64(storage::viewConstant(utf8(b"QiaraMargin"), utf8(b"CREDIT_SWAP_FEE")));
-
-        // 2. Calculate the 1% fee amount (multiply first, then divide by 10000 to prevent precision loss)
-        let fee_amount = (amount * (credit_swap_fee as u256)) / 1_000_000;
-
-        // 3. Deduct the fee to get the post-tax amount
-        let taxed_amount = amount - fee_amount;
-
-        // 4. Calculate the token amount based on the post-tax amount
-        let token_amount = TokensMetadata::getValueByCoin(token, taxed_amount);
-
-        // 5. Deposit the post-tax amount, but remove the full initial amount of credit from the user
-        Margin::add_deposit(shared, bcs::to_bytes(&signer::address_of(signer)), token, chain, provider, token_amount, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
-        Margin::remove_credit(shared, bcs::to_bytes(&signer::address_of(signer)), amount, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
-
-        let data = vector[
-            Event::create_data_struct(utf8(b"sender"), utf8(b"address"), bcs::to_bytes(&signer::address_of(signer))),
-            Event::create_data_struct(utf8(b"shared"), utf8(b"string"), bcs::to_bytes(&shared)),
-            Event::create_data_struct(utf8(b"token"), utf8(b"string"), bcs::to_bytes(&token)),
-            Event::create_data_struct(utf8(b"chain"), utf8(b"string"), bcs::to_bytes(&chain)),
-            Event::create_data_struct(utf8(b"provider"), utf8(b"string"), bcs::to_bytes(&provider)),
-            Event::create_data_struct(utf8(b"amount"), utf8(b"u256"), bcs::to_bytes(&amount)),
-        ];
-        Event::emit_market_event(utf8(b"Swap Credit to"), data);
-    }
 
     public entry fun deposit(signer: &signer, shared: String, token: String, chain: String, provider: String, amount: u64) acquires Permissions {
         let sender = bcs::to_bytes(&signer::address_of(signer));
@@ -1162,6 +1134,7 @@ public entry fun stake_raw(
     }
 
     public entry fun withdraw_and_unwrap(signer: &signer, shared: String, token: String, chain: String, provider: String, amount: u64) acquires Permissions {
+        let _ = Oracle::get_fresh_price(token);
         let sender = bcs::to_bytes(&signer::address_of(signer));
         let amount_u256 = (amount as u256)*1000000000000000000;
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(signer, shared, sender, token, chain, provider);
@@ -1235,6 +1208,7 @@ public entry fun stake_raw(
     }
 
     public entry fun withdraw(signer: &signer, shared: String, token: String, chain: String, provider: String, amount: u64) acquires Permissions {
+        let _ = Oracle::get_fresh_price(token);
         let sender_bytes = bcs::to_bytes(&signer::address_of(signer));
         Shared::assert_is_sub_owner(shared, sender_bytes);
         
@@ -1293,6 +1267,7 @@ public entry fun stake_raw(
     }
 
     public entry fun borrow(signer: &signer, shared: String, token: String, chain: String, provider: String, amount: u64) acquires Permissions {
+        let _ = Oracle::get_fresh_price(token);
         let sender = bcs::to_bytes(&signer::address_of(signer));
         let amount_u256 = (amount as u256)*1000000000000000000;
 
@@ -1363,6 +1338,7 @@ public entry fun stake_raw(
     token: String, chain: String, provider: String, amount: u64,
     _cap: Permission,
 ): u256 acquires Permissions {
+    let _ = Oracle::get_fresh_price(token);
     Shared::assert_is_sub_owner(shared, user);
     let amount_u256 = (amount as u256) * 1000000000000000000;
 
@@ -1833,12 +1809,13 @@ public fun p_virtual_repay(
         total_native_accumulated_rewards: u256,
         total_staked_locked_fee: u256,
         total_staked: u256,
+        total_trader_loss_captured: u256,
         shares: u256
     ): u256 {
         if (shares == 0) {
             return 1000000000000000000
         };
-        (total_deposited + total_accumulated_interest + total_native_accumulated_rewards + total_staked_locked_fee + total_staked) * 1000000000000000000 / shares
+        (total_deposited + total_accumulated_interest + total_native_accumulated_rewards + total_staked_locked_fee + total_staked + total_trader_loss_captured) * 1000000000000000000 / shares
     }
 
     #[view]

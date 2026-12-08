@@ -9,7 +9,7 @@ module dev::QiaraGasV16 {
     use aptos_std::math128::{Self as math128};
 
     use event::QiaraEventV1::{Self as Event};
-    use dev::QiaraOracleV17::{Self as Oracle};
+    use dev::QiaraOracleV18::{Self as Oracle};
     use dev::QiaraStorageV26::{Self as storage};
 // === ERRORS === //
     const ERROR_NOT_ADMIN: u64 = 1;

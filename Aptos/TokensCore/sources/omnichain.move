@@ -1,4 +1,4 @@
-module dev::QiaraTokensOmnichainV97 {
+module dev::QiaraTokensOmnichainV98 {
     use std::signer;
     use std::timestamp;
     use std::vector;

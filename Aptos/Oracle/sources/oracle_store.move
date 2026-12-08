@@ -1,21 +1,28 @@
-module dev::QiaraOracleV17 {
+module dev::QiaraOracleV18 {
     use std::string::{String, utf8};
     use std::vector;
     use std::bcs;
     use std::signer;
     use aptos_framework::timestamp;
+    use aptos_framework::coin::{Self, Coin};
+    use aptos_framework::aptos_coin::AptosCoin;
+    use aptos_framework::aptos_account;
     use aptos_std::simple_map::{Self as map, SimpleMap as Map};
-    
+
     use event::QiaraEventV1::{Self as Event};
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraSharedV18::{Self as Shared};
+
     // === ERRORS === //
     const ERROR_NOT_ADMIN: u64 = 0;
-    const ERROR_NOT_AUTHORIZED: u64 = 1;
+    const ERROR_INVALID_LENGTH: u64 = 1;
+    const ERROR_STALE_PRICE: u64 = 2;
+    const ERROR_PRICE_NOT_FOUND: u64 = 3;
 
     // === CONSTANTS === //
     const ORACLE_DECIMALS: u8 = 8;
-    const PERCENT_DENOMINATOR: u128 = 100_000_000; // 1,000_000 = 1%
+    const PERCENT_DENOMINATOR: u128 = 100_000_000; // 1_000_000 = 1%
+
 
     // === ACCESS & PERMISSIONS === //
     struct Access has store, key, drop {}
@@ -32,60 +39,65 @@ module dev::QiaraOracleV17 {
 
     // === STRUCTS === //
     struct RoundSubmission has store, drop, copy {
-        validator: address,
+        validator: String,
         price: u128,
     }
 
-    struct Integer has drop, key, store, copy {
-        oracleID: String,
-        value: u256,
-        isPositive: bool,
-    }
-
-    // Single unified struct for both pending round submissions and settled price
     struct PriceStore has key, store, drop, copy {
         price: u128,
         publish_time: u64,
         round_id: u64,
+        request_time: u64,
         settled: bool,
+        rewards_left: u64,
         submissions: vector<RoundSubmission>,
     }
 
+    struct PendingRoundView has drop, copy {
+        round_id: u64,
+        symbol: String,
+        request_time: u64,
+        validators: vector<String>,
+    }
+
     struct Prices has key {
-        map: Map<String, Integer>,
-        prices: Map<String, PriceStore>, // Only 1 map for all oracle token states
+        prices: Map<String, PriceStore>,
         active_validators: vector<String>,
+        next_round_id: u64,
+        fee_escrow: Coin<AptosCoin>,
     }
 
     struct OracleConfig has copy, drop, store {
         required_quorum: u64,
-        round_duration_ms: u64,
+        max_price_age_secs: u64,
         max_price_divergence_drift: u64,
-        min_price_divergence_drift: u64,
         committee_pool_size: u64,
-        max_clamp_price_step: u64,
     }
 
     // === INIT === //
     fun init_module(admin: &signer) {
         assert!(signer::address_of(admin) == @dev, ERROR_NOT_ADMIN);
         if (!exists<Prices>(@dev)) {
-            move_to(admin, Prices { 
-                map: map::new(),
+            move_to(admin, Prices {
                 prices: map::new(),
                 active_validators: vector::empty(),
+                next_round_id: 1,
+                fee_escrow: coin::zero<AptosCoin>(),
             });
         };
     }
 
     // === DYNAMIC STORAGE READERS === //
-
     inline fun get_required_quorum(): u64 {
         storage::expect_u64(storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"REQUIRED_QUORUM")))
     }
 
-    inline fun get_round_duration_secs(): u64 {
-        storage::expect_u64(storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"ROUND_DURATION_MILISECONDS"))) / 1000
+    inline fun get_oracle_pull_request_fee(): u64 {
+        storage::expect_u64(storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"ORACLE_PULL_REQUEST_APTOS_FEE")))
+    }
+
+    inline fun get_max_price_age_secs(): u64 {
+        storage::expect_u64(storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"MAX_PRICE_AGE_SECS")))
     }
 
     inline fun get_max_divergence(): u128 {
@@ -96,30 +108,18 @@ module dev::QiaraOracleV17 {
         storage::expect_u64(storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"COMMITTEE_POOL_SIZE")))
     }
 
-    inline fun get_max_clamp_step(): u128 {
-        (storage::expect_u64(storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"MAX_CLAMP_PRICE_STEP"))) as u128)
-    }
-
     #[view]
     public fun get_oracle_config(): OracleConfig {
         OracleConfig {
             required_quorum: get_required_quorum(),
-            round_duration_ms: storage::expect_u64(storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"ROUND_DURATION_MILISECONDS"))),
-            max_price_divergence_drift: storage::expect_u64(storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"MAX_PRICE_DIVERGENCE_DRIFT"))),
-            min_price_divergence_drift: storage::expect_u64(storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"MIN_PRICE_DIVERGENCE_DRIFT"))),
+            max_price_age_secs: get_max_price_age_secs(),
+            max_price_divergence_drift: (get_max_divergence() as u64),
             committee_pool_size: get_committee_pool_size(),
-            max_clamp_price_step: (get_max_clamp_step() as u64),
         }
     }
 
-    // === VALIDATOR SYNC METHODS === //
-
+    // === VALIDATOR SYNC === //
     public fun sync_active_validators(new_validators: vector<String>, _perm: &Permission) acquires Prices {
-        borrow_global_mut<Prices>(@dev).active_validators = new_validators;
-    }
-
-    public entry fun admin_sync_active_validators(admin: &signer, new_validators: vector<String>) acquires Prices {
-        assert!(signer::address_of(admin) == @dev, ERROR_NOT_ADMIN);
         borrow_global_mut<Prices>(@dev).active_validators = new_validators;
     }
 
@@ -129,11 +129,69 @@ module dev::QiaraOracleV17 {
         borrow_global<Prices>(@dev).active_validators
     }
 
-    // === SUBMISSION METHODS === //
+    // === 1. REQUEST PULL ROUND === //
+    public entry fun request_price_pull(caller: &signer, symbols: vector<String>) acquires Prices {
+        let state = borrow_global_mut<Prices>(@dev);
+        let now = timestamp::now_seconds();
+        let max_age = get_max_price_age_secs();
+        let required_quorum = get_required_quorum();
 
-    public entry fun batch_submit_round_prices(caller: &signer,validator_shared: String,symbols: vector<String>,prices_vec: vector<u128>,round_id: u64,) acquires Prices {
+        let round_id = state.next_round_id;
+        let needed = vector::empty<String>();
+        let len = vector::length(&symbols);
+        let i = 0;
+
+        while (i < len) {
+            let sym = *vector::borrow(&symbols, i);
+            if (!map::contains_key(&state.prices, &sym)) {
+                map::upsert(&mut state.prices, sym, PriceStore {
+                    price: 0,
+                    publish_time: 0,
+                    round_id: 0,
+                    request_time: 0,
+                    settled: true,
+                    rewards_left: 0,
+                    submissions: vector::empty(),
+                });
+            };
+
+            let store = map::borrow_mut(&mut state.prices, &sym);
+            let expired = !store.settled && now > store.request_time + max_age;
+            let cooldown_ok = now >= store.request_time && now >= store.publish_time ;
+
+            if ((store.settled || expired) && cooldown_ok && !vector::contains(&needed, &sym)) {
+                store.round_id = round_id;
+                store.request_time = now;
+                store.settled = false;
+                store.rewards_left = required_quorum;
+                store.submissions = vector::empty();
+                vector::push_back(&mut needed, sym);
+            };
+            i = i + 1;
+        };
+
+        let needed_len = vector::length(&needed);
+        if (needed_len == 0) return;
+
+        state.next_round_id = round_id + 1;
+
+        let total_fee = get_oracle_pull_request_fee() * required_quorum * needed_len;
+        if (total_fee > 0) {
+            coin::merge(&mut state.fee_escrow, coin::withdraw<AptosCoin>(caller, total_fee));
+        };
+
+        let data = vector[
+            Event::create_data_struct(utf8(b"round_id"), utf8(b"u64"), bcs::to_bytes(&round_id)),
+            Event::create_data_struct(utf8(b"symbols"), utf8(b"vector<string>"), bcs::to_bytes(&needed)),
+            Event::create_data_struct(utf8(b"request_time"), utf8(b"u64"), bcs::to_bytes(&now)),
+        ];
+        Event::emit_oracle_event(utf8(b"Price Pull Request"), data);
+    }
+
+    // === 2. VALIDATOR ROUND SUBMISSION === //
+    public entry fun batch_submit_pull_prices(caller: &signer,validator_shared: String,symbols: vector<String>,prices_vec: vector<u128>,round_id: u64,) acquires Prices {
         let total = vector::length(&symbols);
-        assert!(total == vector::length(&prices_vec), 100);
+        assert!(total == vector::length(&prices_vec), ERROR_INVALID_LENGTH);
 
         let i = 0;
         let settled_count: u64 = 0;
@@ -142,64 +200,38 @@ module dev::QiaraOracleV17 {
         while (i < total) {
             let sym = *vector::borrow(&symbols, i);
             let p = *vector::borrow(&prices_vec, i);
-            let (settled, is_error) = submit_round_price_internal(caller, validator_shared, sym, p, round_id);
+            let (settled, is_error) = submit_pull_price_internal(caller, validator_shared, sym, p, round_id);
             if (settled) settled_count = settled_count + 1;
             if (is_error) error_count = error_count + 1;
             i = i + 1;
         };
 
-    // Only emit when at least one oracle actually settled:
         if (settled_count > 0) {
             emit_round_settled(round_id, settled_count, error_count, total);
         };
     }
 
-    public entry fun submit_round_price(caller: &signer,validator_shared: String,symbol: String,price: u128,round_id: u64) acquires Prices {
-        let (settled, is_error) = submit_round_price_internal(caller, validator_shared, symbol, price, round_id);
-        if (settled) {
-            let e_count = if (is_error) 1 else 0;
-            emit_round_settled(round_id, 1, e_count, 1);
-        };
-    }
-
-fun submit_round_price_internal(
-        caller: &signer,
-        validator_shared: String,
-        symbol: String,
-        price: u128,
-        round_id: u64,
-    ): (bool, bool) acquires Prices {
+    fun submit_pull_price_internal(caller: &signer,validator_shared: String,symbol: String,price: u128,round_id: u64,): (bool, bool) acquires Prices {
         if (!exists<Prices>(@dev)) {
             emit_oracle_error(&symbol, round_id, utf8(b"Not Initialized"));
             return (false, true)
         };
-
         if (price == 0) {
             emit_oracle_error(&symbol, round_id, utf8(b"Price Cannot Be Zero"));
             return (false, true)
         };
 
         let caller_addr = signer::address_of(caller);
-        // Use assert_is_owner (single owner per shared storage) so one validator can't submit twice via multiple sub-owners.
-        // (If you want sub-owners to submit, change RoundSubmission.validator to String and check validator_shared instead of caller_addr.)
         Shared::assert_is_owner(bcs::to_bytes(&caller_addr), validator_shared);
 
-        let round_duration = get_round_duration_secs();
+        let max_age = get_max_price_age_secs();
         let committee_size = get_committee_pool_size();
         let required_quorum = get_required_quorum();
         let max_divergence = get_max_divergence();
-        let max_clamp_step = get_max_clamp_step();
+        let now = timestamp::now_seconds();
 
-        // 1. Verify round freshness
-        let current_round = timestamp::now_seconds() / round_duration;
-        if (round_id != current_round && (current_round == 0 || round_id != current_round - 1)) {
-            emit_oracle_error(&symbol, round_id, utf8(b"Stale Round"));
-            return (false, true)
-        };
-
-        // 2. Committee verification
-        let prices = borrow_global_mut<Prices>(@dev);
-        let total_val = vector::length(&prices.active_validators);
+        let state = borrow_global_mut<Prices>(@dev);
+        let total_val = vector::length(&state.active_validators);
         if (total_val < required_quorum) {
             emit_oracle_error(&symbol, round_id, utf8(b"Insufficient Active Validators"));
             return (false, true)
@@ -209,62 +241,53 @@ fun submit_round_price_internal(
         let is_in_committee = false;
         let c = 0;
         while (c < eff_committee) {
-            if (*vector::borrow(&prices.active_validators, (round_id + c) % total_val) == validator_shared) {
+            if (*vector::borrow(&state.active_validators, (round_id + c) % total_val) == validator_shared) {
                 is_in_committee = true;
                 break
             };
             c = c + 1;
         };
-
         if (!is_in_committee) {
             emit_oracle_error(&symbol, round_id, utf8(b"Not In Committee"));
             return (false, true)
         };
 
-        // 3. Lazy initialize PriceStore on first submit for this symbol
-        if (!map::contains_key(&prices.prices, &symbol)) {
-            map::upsert(&mut prices.prices, symbol, PriceStore {
-                price: 0,
-                publish_time: 0,
-                round_id,
-                settled: false,
-                submissions: vector::empty(),
-            });
-        };
-
-        let store = map::borrow_mut(&mut prices.prices, &symbol);
-
-        // Reject submissions targeting an older round than store.round_id
-        if (round_id < store.round_id) {
-            emit_oracle_error(&symbol, round_id, utf8(b"Stale Round"));
+        if (!map::contains_key(&state.prices, &symbol)) {
+            emit_oracle_error(&symbol, round_id, utf8(b"Unknown Round"));
             return (false, true)
         };
 
-        // Advance round in-place
-        if (store.round_id < round_id) {
-            store.round_id = round_id;
-            store.settled = false;
-            store.submissions = vector::empty();
+        let store = map::borrow_mut(&mut state.prices, &symbol);
+        if (round_id != store.round_id) {
+            emit_oracle_error(&symbol, round_id, utf8(b"Stale Round"));
+            return (false, true)
         };
-
         if (store.settled) {
             return (false, false)
+        };
+        if (now > store.request_time + max_age) {
+            emit_oracle_error(&symbol, round_id, utf8(b"Request Expired"));
+            return (false, true)
         };
 
         let sub_len = vector::length(&store.submissions);
         let i = 0;
         while (i < sub_len) {
-            if (vector::borrow(&store.submissions, i).validator == caller_addr) {
+            if (vector::borrow(&store.submissions, i).validator == validator_shared) {
                 emit_oracle_error(&symbol, round_id, utf8(b"Already Submitted"));
                 return (false, true)
             };
             i = i + 1;
         };
 
-        vector::push_back(&mut store.submissions, RoundSubmission { validator: caller_addr, price });
+        vector::push_back(&mut store.submissions, RoundSubmission { validator: validator_shared, price });
         sub_len = sub_len + 1;
 
-        // 4. Quorum resolution
+        if (store.rewards_left > 0 && coin::value(&state.fee_escrow) >= get_oracle_pull_request_fee()) {
+            store.rewards_left = store.rewards_left - 1;
+            aptos_account::deposit_coins(caller_addr, coin::extract(&mut state.fee_escrow, get_oracle_pull_request_fee()));
+        };
+
         if (sub_len >= required_quorum) {
             let prices_vec = vector::empty<u128>();
             let k = 0;
@@ -276,39 +299,36 @@ fun submit_round_price_internal(
             sort_prices(&mut prices_vec);
             let median = *vector::borrow(&prices_vec, sub_len / 2);
 
+            // Count submissions agreeing within max_divergence of median (tolerates a minority outlier)
+            let valid_count: u64 = 0;
             let j = 0;
             while (j < sub_len) {
-                if (calculate_divergence(*vector::borrow(&prices_vec, j), median) > max_divergence) {
-                    emit_oracle_error(&symbol, round_id, utf8(b"Price Divergence Too High"));
-                    return (false, true)
+                if (calculate_divergence(*vector::borrow(&prices_vec, j), median) <= max_divergence) {
+                    valid_count = valid_count + 1;
                 };
                 j = j + 1;
             };
 
-            let old_price = store.price;
-            let final_settled_price = clamp_price_step(median, old_price, max_clamp_step);
-
-            store.price = final_settled_price;
-            store.publish_time = timestamp::now_seconds();
-            store.settled = true;
-            store.submissions = vector::empty();
-
-            if (!map::contains_key(&prices.map, &symbol)) {
-                map::upsert(&mut prices.map, symbol, Integer { oracleID: symbol, value: 0, isPositive: true });
+            if (valid_count < required_quorum) {
+                emit_oracle_error(&symbol, round_id, utf8(b"Price Divergence Too High"));
+                return (false, true)
             };
 
-            let qiara_impact = *map::borrow(&prices.map, &symbol);
-            let full_price = apply_impact((final_settled_price as u256), &qiara_impact);
+            let old_price = store.price;
+            store.price = median;
+            store.publish_time = now;
+            store.settled = true;
+            store.rewards_left = 0;
+            store.submissions = vector::empty();
 
-            emit_price_change(&symbol, old_price, median, final_settled_price, full_price);
+            emit_price_change(&symbol, old_price, median, now);
             return (true, false)
         };
 
         (false, false)
     }
 
-    // === EVENT EMITTERS === //
-
+    // === EVENT EMITTERS & HELPERS === //
     fun emit_round_settled(round_id: u64, settled_oracles: u64, error_count: u64, total_submitted: u64) {
         let data = vector[
             Event::create_data_struct(utf8(b"round_id"), utf8(b"u64"), bcs::to_bytes(&round_id)),
@@ -319,13 +339,12 @@ fun submit_round_price_internal(
         Event::emit_oracle_event(utf8(b"Round Settled"), data);
     }
 
-    fun emit_price_change(symbol: &String, previous_price: u128, raw_input_price: u128, settled_price: u128, price: u256) {
+    fun emit_price_change(symbol: &String, previous_price: u128, price: u128, publish_time: u64) {
         let data = vector[
             Event::create_data_struct(utf8(b"symbol"), utf8(b"string"), bcs::to_bytes(symbol)),
             Event::create_data_struct(utf8(b"previous_price"), utf8(b"u128"), bcs::to_bytes(&previous_price)),
-            Event::create_data_struct(utf8(b"raw_input_price"), utf8(b"u128"), bcs::to_bytes(&raw_input_price)),
-            Event::create_data_struct(utf8(b"settled_price"), utf8(b"u128"), bcs::to_bytes(&settled_price)),
-            Event::create_data_struct(utf8(b"price"), utf8(b"u256"), bcs::to_bytes(&price)),
+            Event::create_data_struct(utf8(b"price"), utf8(b"u128"), bcs::to_bytes(&price)),
+            Event::create_data_struct(utf8(b"publish_time"), utf8(b"u64"), bcs::to_bytes(&publish_time)),
         ];
         Event::emit_oracle_event(utf8(b"Price Change"), data);
     }
@@ -339,75 +358,80 @@ fun submit_round_price_internal(
         Event::emit_oracle_event(utf8(b"Oracle Error"), data);
     }
 
-    fun apply_impact(raw_price: u256, impact: &Integer): u256 {
-        if (impact.isPositive) {
-            raw_price + impact.value
-        } else {
-            if (impact.value >= raw_price) 1 else raw_price - impact.value
-        }
-    }
-
     fun sort_prices(prices: &mut vector<u128>) {
         let len = vector::length(prices);
-        let i = 0;
+        let i = 1;
         while (i < len) {
-            let j = i + 1;
-            while (j < len) {
-                if (*vector::borrow(prices, i) > *vector::borrow(prices, j)) {
-                    vector::swap(prices, i, j);
-                };
-                j = j + 1;
+            let j = i;
+            while (j > 0 && *vector::borrow(prices, j - 1) > *vector::borrow(prices, j)) {
+                vector::swap(prices, j - 1, j);
+                j = j - 1;
             };
             i = i + 1;
         };
     }
 
-    fun clamp_price_step(new_price: u128, old_price: u128, max_step_scaled: u128): u128 {
-        if (old_price == 0) return new_price;
-        let max_delta = (old_price * max_step_scaled) / PERCENT_DENOMINATOR;
-        if (new_price > old_price + max_delta) return old_price + max_delta;
-        if (old_price > max_delta && new_price < old_price - max_delta) return old_price - max_delta;
-        new_price
-    }
-
-    inline fun calculate_divergence(val: u128, target: u128): u128 {
-        let diff = if (val > target) val - target else target - val;
-        (diff * PERCENT_DENOMINATOR) / target
-    }
+    inline fun calculate_divergence(val: u128, target: u128): u128 {let diff = if (val > target) val - target else target - val;(diff * PERCENT_DENOMINATOR) / target}
 
     // === VIEWS === //
+    #[view]
+    public fun get_pending_pull_rounds(): vector<PendingRoundView> acquires Prices {
+        if (!exists<Prices>(@dev)) return vector::empty();
+        let state = borrow_global<Prices>(@dev);
+        let now = timestamp::now_seconds();
+        let max_age = get_max_price_age_secs();
+        let keys = map::keys(&state.prices);
+        let out = vector::empty<PendingRoundView>();
+        let i = 0;
+        let len = vector::length(&keys);
+        while (i < len) {
+            let sym = *vector::borrow(&keys, i);
+            let store = map::borrow(&state.prices, &sym);
+            if (!store.settled && now <= store.request_time + max_age) {
+                let vals = vector::empty<String>();
+                let j = 0;
+                let slen = vector::length(&store.submissions);
+                while (j < slen) {
+                    vector::push_back(&mut vals, vector::borrow(&store.submissions, j).validator);
+                    j = j + 1;
+                };
+                vector::push_back(&mut out, PendingRoundView {
+                    round_id: store.round_id,
+                    symbol: sym,
+                    request_time: store.request_time,
+                    validators: vals,
+                });
+            };
+            i = i + 1;
+        };
+        out
+    }
 
     #[view]
     public fun is_round_settled(round_id: u64, symbol: String): bool acquires Prices {
         if (!exists<Prices>(@dev)) return false;
-        let prices = borrow_global<Prices>(@dev);
-        if (!map::contains_key(&prices.prices, &symbol)) return false;
-        let store = map::borrow(&prices.prices, &symbol);
+        let prices = &borrow_global<Prices>(@dev).prices;
+        if (!map::contains_key(prices, &symbol)) return false;
+        let store = map::borrow(prices, &symbol);
         (store.round_id > round_id) || (store.round_id == round_id && store.settled)
+    }
+
+    #[view]
+    public fun get_fresh_price(name: String): u128 acquires Prices {
+        let max_age = get_max_price_age_secs();
+        let state = borrow_global<Prices>(@dev);
+        assert!(map::contains_key(&state.prices, &name), ERROR_PRICE_NOT_FOUND);
+        let store = map::borrow(&state.prices, &name);
+        assert!(store.price > 0 && timestamp::now_seconds() <= store.publish_time + max_age, ERROR_STALE_PRICE);
+        store.price
     }
 
     #[view]
     public fun viewPrice(name: String): u256 acquires Prices {
         if (!exists<Prices>(@dev)) return 0;
-        let prices = borrow_global<Prices>(@dev);
-        let raw_price: u256 = 0;
-
-        if (map::contains_key(&prices.prices, &name)) {
-            raw_price = (map::borrow(&prices.prices, &name).price as u256);
-        };
-        if (raw_price == 0 && map::contains_key(&prices.map, &name)) {
-            let oracle_id = map::borrow(&prices.map, &name).oracleID;
-            if (map::contains_key(&prices.prices, &oracle_id)) {
-                raw_price = (map::borrow(&prices.prices, &oracle_id).price as u256);
-            };
-        };
-        if (raw_price == 0) return 0;
-
-        if (map::contains_key(&prices.map, &name)) {
-            apply_impact(raw_price, map::borrow(&prices.map, &name))
-        } else {
-            raw_price
-        }
+        let prices = &borrow_global<Prices>(@dev).prices;
+        if (!map::contains_key(prices, &name)) return 0;
+        (map::borrow(prices, &name).price as u256)
     }
 
     #[view]
@@ -430,13 +454,13 @@ fun submit_round_price_internal(
     #[view]
     public fun get_price(symbol: String): PriceStore acquires Prices {
         if (!exists<Prices>(@dev) || symbol == utf8(b"")) {
-            return PriceStore { price: 0, publish_time: 0, round_id: 0, settled: false, submissions: vector::empty() }
+            return PriceStore { price: 0, publish_time: 0, round_id: 0, request_time: 0, settled: false, rewards_left: 0, submissions: vector::empty() }
         };
-        let prices = borrow_global<Prices>(@dev);
-        if (!map::contains_key(&prices.prices, &symbol)) {
-            PriceStore { price: 0, publish_time: 0, round_id: 0, settled: false, submissions: vector::empty() }
+        let prices = &borrow_global<Prices>(@dev).prices;
+        if (!map::contains_key(prices, &symbol)) {
+            PriceStore { price: 0, publish_time: 0, round_id: 0, request_time: 0, settled: false, rewards_left: 0, submissions: vector::empty() }
         } else {
-            *map::borrow(&prices.prices, &symbol)
+            *map::borrow(prices, &symbol)
         }
     }
 
@@ -461,84 +485,6 @@ fun submit_round_price_internal(
     #[view]
     public fun existsPrice(name: String): bool acquires Prices {
         if (!exists<Prices>(@dev)) return false;
-        let prices = borrow_global<Prices>(@dev);
-        map::contains_key(&prices.prices, &name) || map::contains_key(&prices.map, &name)
-    }
-
-    // === PRICE IMPACT === //
-
-    public fun impact_price(name: String, oracleID: String, impact: u256, isPositive: bool, native_oracle_weight: u256, _perm: Permission): u256 acquires Prices {
-        let (raw_price, _) = get_raw_price(oracleID);
-        let scaled_impact = (impact * 1_000_000) / native_oracle_weight;
-        if (scaled_impact == 0) return 0;
-
-        let old_price_state;
-        let new_price_state;
-        let final_price_value;
-        let final_price_is_positive;
-
-        {
-            let prices_storage = borrow_global_mut<Prices>(@dev);
-            if (!map::contains_key(&prices_storage.map, &name)) {
-                map::upsert(&mut prices_storage.map, name, Integer { oracleID, value: 0, isPositive: true });
-            };
-            let price = map::borrow_mut(&mut prices_storage.map, &name);
-            old_price_state = *price;
-
-            if (isPositive) {
-                if (price.isPositive) {
-                    price.value = price.value + scaled_impact;
-                } else {
-                    if (scaled_impact >= price.value) {
-                        price.value = scaled_impact - price.value;
-                        price.isPositive = true;
-                    } else {
-                        price.value = price.value - scaled_impact;
-                    };
-                }
-            } else {
-                if (price.isPositive) {
-                    if (scaled_impact >= price.value) {
-                        price.value = scaled_impact - price.value;
-                        price.isPositive = false;
-                    } else {
-                        price.value = price.value - scaled_impact;
-                    };
-                } else {
-                    price.value = price.value + scaled_impact;
-                }
-            };
-
-            new_price_state = *price;
-            final_price_value = price.value;
-            final_price_is_positive = price.isPositive;
-        };
-
-        let updated_view_price = viewPrice(name);
-
-        let data = vector[
-            Event::create_data_struct(utf8(b"name"), utf8(b"string"), bcs::to_bytes(&name)),
-            Event::create_data_struct(utf8(b"oracle id"), utf8(b"string"), bcs::to_bytes(&oracleID)),
-            Event::create_data_struct(utf8(b"old_price_impact"), utf8(b"u64"), bcs::to_bytes(&old_price_state)),
-            Event::create_data_struct(utf8(b"new_price_impact"), utf8(b"u64"), bcs::to_bytes(&new_price_state)),
-        ];
-        Event::emit_oracle_event(utf8(b"Qiara Oracle Impact Update"), data);
-
-        let old_p = (raw_price as u128);
-        emit_price_change(&name, old_p, old_p, old_p, updated_view_price);
-
-        let a = calculate_impact_percentage((raw_price as u256), final_price_value, final_price_is_positive);
-        a / 1_000_000
-    }
-
-    #[view]
-    public fun calculate_impact_percentage(supra_price: u256, impact: u256, isPositive: bool): u256 {
-        if (supra_price == 0) return 0;
-        if (isPositive) {
-            ((supra_price + impact) * 1_000_000_000_000_000_000) / supra_price
-        } else {
-            if (impact >= supra_price) return 0;
-            ((supra_price - impact) * 1_000_000_000_000_000_000) / supra_price
-        }
+        map::contains_key(&borrow_global<Prices>(@dev).prices, &name)
     }
 }

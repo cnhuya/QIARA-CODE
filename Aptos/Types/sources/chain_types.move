@@ -1,4 +1,4 @@
-module dev::QiaraChainTypesV97 {
+module dev::QiaraChainTypesV98 {
     use std::string::{Self as string, String, utf8};
     use std::vector;
     use std::signer;

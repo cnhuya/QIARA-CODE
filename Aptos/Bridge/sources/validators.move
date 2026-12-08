@@ -1,4 +1,4 @@
-module dev::QiaraValidatorsV111 {
+module dev::QiaraValidatorsV112 {
     use std::signer;
     use std::vector;
     use std::bcs;
@@ -7,13 +7,13 @@ module dev::QiaraValidatorsV111 {
     use std::string::{String, utf8};
 
     use event::QiaraEventV1::{Self as Event};
-    use dev::QiaraMarginV97::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraMarginV98::{Self as Margin, Access as MarginAccess};
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
     use dev::QiaraGenesisV4::{Self as Genesis};
     use dev::QiaraStorageV26::{Self as storage};
-    use dev::QiaraTokensQiaraV97::{Self as TokensQiara, Access as TokensQiaraAccess};
-    use dev::QiaraTokensCoreV97::{Self as TokensCore, Access as TokensCoreAccess};
-    use dev::QiaraOracleV17::{Self as Oracle, Access as OracleAccess};
+    use dev::QiaraTokensQiaraV98::{Self as TokensQiara, Access as TokensQiaraAccess};
+    use dev::QiaraTokensCoreV98::{Self as TokensCore, Access as TokensCoreAccess};
+    use dev::QiaraOracleV18::{Self as Oracle, Access as OracleAccess};
 
     // === ERRORS === //
     const ERROR_NOT_ADMIN: u64 = 0;

@@ -1,4 +1,4 @@
-module dev::QiaraTokensMetadataV97{
+module dev::QiaraTokensMetadataV98{
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::vector;
@@ -12,9 +12,9 @@ module dev::QiaraTokensMetadataV97{
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraMathV4::{Self as Math};
 
-    use dev::QiaraTokensTiersV97::{Self as tier};
-    use dev::QiaraTokenTypesV97::{Self as TokensType, TokenChainData};
-    use dev::QiaraOracleV17::{Self as oracle, Access as OracleAccess};
+    use dev::QiaraTokensTiersV98::{Self as tier};
+    use dev::QiaraTokenTypesV98::{Self as TokensType, TokenChainData};
+    use dev::QiaraOracleV18::{Self as oracle, Access as OracleAccess};
 
 // === ERRORS === //
     const ERROR_NOT_ADMIN: u64 = 1;
@@ -362,64 +362,8 @@ public entry fun create_metadata(
         ((id as u64) * storage::expect_u64(storage::viewConstant(utf8(b"QiaraMargin"), utf8(b"DEFLATIONARY_LTV_INCREASE"))) as u128)
     }
 
-    #[view]
-    public fun calculate_price_impact(token: String, additional_liquidity: u256, value: u256, isLong: bool): (u256) acquires Tokens{
-
-        let metadata = get_coin_metadata_by_symbol(token);
-        let valueUSD = getValue(token, value*1000000000000000000);
-        let additional_liquidityUSD = getValue(token, additional_liquidity*1000000000000000000);
-        let fdvUSD = ((get_coin_metadata_fdv(&metadata) as u256)*1000000000000000000*10_000_000);
-
-        if (additional_liquidityUSD == 0) {
-            additional_liquidityUSD = 1;
-        };
-
-        let base_liquidity = (fdvUSD*1_000_000)/100/100; // 1%
-        let liquidityUSD = base_liquidity + additional_liquidityUSD;
-        let price = getValue(token, 1*1000000000000000000);
-
-        //assert!(valueUSD < fdvUSD/10, ERROR_SIZE_TOO_BIG_COMAPRED_TO_DV); // essentially Value cant be higher than 10% of FDV
-        assert!(valueUSD >= 1000000000000000000, ERROR_MINIMUM_VALUE_NOT_MET); 
-
-        //let denominator = ((fdvUSD / 100) - valueUSD + (liquidityUSD * 2) - valueUSD);
-
-        //(1402450*100_000_000_000_000)/1402449997195100
-
-        // Standardize the result to 6 decimal places (1,000,000 = 100%)
-        let impact = ((valueUSD * 1000000000000000000) / liquidityUSD);
-        let result = if (isLong) {
-            (price*impact)/1_000_000_000_000_000_000
-        } else {
-            ((price*impact)/1_000_000_000_000_000_000)*101/100
-        };
-        return result
-    }
-
-    public fun impact(token: String, size: u256, liquidity: u256, isPositive: bool, perm:Permission): (u256,u256) acquires Permissions, Tokens {
-        let metadata = get_coin_metadata_by_symbol(token);
-        let oracleID = get_coin_metadata_oracleID(&metadata);
-        let tierID = get_coin_metadata_tier(&metadata);
-        let oracle_native_weight = tier::oracle_native_weight(tierID);
-
-        let impact_value = 0;
-
-        impact_value = calculate_price_impact(token, liquidity, size, isPositive);
-
-        // atomic call: impact_price already calls ensure_price internally
-        let percentage_impact = oracle::impact_price(
-            token, 
-            oracleID, 
-            impact_value, 
-            isPositive, 
-            oracle_native_weight, 
-            oracle::give_permission(&borrow_global<Permissions>(@dev).oracle_access)
-        );
-        // We get the price AFTER the impact is applied to ensure the map entry exists
-        let _current_price = oracle::viewPrice(token);
-
-        let fee = (percentage_impact * size); // Standardize decimal scaling
-
-        return (percentage_impact, fee)
+    public fun assert_fresh_price(token: String) {
+        let _ = oracle::get_fresh_price(token);
     }
 
     fun tttta(id: u64){
@@ -678,7 +622,7 @@ public entry fun create_metadata(
         while (len > 0) {
             let metadat = vector::borrow(&vault_list.list, len - 1);
             if (metadat.symbol == res) {
-                // In QiaraTokensMetadataV97::get_coin_metadata_by_symbol:
+                // In QiaraTokensMetadataV98::get_coin_metadata_by_symbol:
                 let (_, price_decimals) = oracle::get_raw_price(metadat.oracleID);
                 price = (oracle::viewPrice(metadat.symbol) as u64);
                 denom = Math::pow10_u256((price_decimals as u8));
