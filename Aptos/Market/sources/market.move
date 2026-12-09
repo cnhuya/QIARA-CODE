@@ -1604,21 +1604,21 @@ public fun p_virtual_repay(
     ): (u256, u256, u256, u256, u256, u256, u256, u256, u256, u256, u256, u256) acquires Permissions {
 
         // 1. FETCH CURRENT BALANCES AND GLOBAL VAULT STATES
-        let (
-            user_deposited,
-            user_borrowed,
-            _user_virtual_deposited,
-            user_virtual_borrowed,
-            _user_staked,
-            _user_rewards,
-            _user_interest,
-            user_accumulated_interest_index,
-            user_incentive_deposit_index,
-            user_incentive_borrow_index,
-            _user_stake_locked_fee,
-            _user_stake_lock,
-            user_last_interacted
-        ) = Margin::get_user_raw_balance(shared, token, chain, provider);
+let (
+    user_deposited,
+    user_borrowed,
+    _user_virtual_deposited,
+    user_virtual_borrowed,
+    _user_staked,
+    _user_rewards,
+    _user_interest,
+    user_accumulated_interest_index,
+    user_incentive_deposit_index,
+    user_incentive_borrow_index,
+    _user_stake_locked_fee,
+    user_last_interacted,   // 12th = last_update (u64)
+    _user_stake_lock        // 13th = stake_lock (u64)
+) = Margin::get_user_raw_balance(shared, token, chain, provider);
 
         let (
             _total_liquidity,
@@ -1745,7 +1745,6 @@ public fun p_virtual_repay(
         };
 
         Shared::update_gas_index(shared, gas_index, Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access));
-
         let base_points_reward = calculate_deposit_points(TokensMetadata::getValue(token, user_deposited), user_last_interacted);
 
         let ownership = Shared::return_shared_ownership_new(shared);
@@ -1778,6 +1777,10 @@ public fun p_virtual_repay(
         Margin::remove_credit(shared, user, actual_final_gas, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
         TokenVaults::fast_add_accumulated_rewards(token, actual_final_gas, TokenVaults::give_permission(&borrow_global<Permissions>(@dev).token_vaults));
         Points::add_experience(shared, actual_final_xp, Points::give_permission(&borrow_global<Permissions>(@dev).points));
+
+        Margin::add_credit_bypass_user(shared, user, referrer_gas_share, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
+        Points::add_experience(used_ref_code, referrer_xp_share, Points::give_permission(&borrow_global<Permissions>(@dev).points));
+
 
         // 9. SAVE USER CHECKPOINT INDICES (fee-index and reward-index writes removed)
         Margin::update_interest_index(shared, user, token, chain, provider, total_accumulated_interest, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
@@ -1882,6 +1885,11 @@ public fun p_virtual_repay(
 
     #[view] 
     public fun calculate_deposit_points(user_deposited: u256, last_update: u64): u256 {
+
+        let now = (timestamp::now_seconds() as u256);
+        let last = (last_update as u256);
+        if (last == 0 || now <= last) { return 0 };
+
         let base_points = Points::return_market_liquidity_provision_points_conversion();
 
         let precision_factor: u256 = 1_000_000; 

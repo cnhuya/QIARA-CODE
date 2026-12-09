@@ -175,6 +175,22 @@ module dev::QiaraMarginV100 {
         };
     }
 
+    // function for adding gas rewards for referalls 
+    public fun add_credit_bypass_user(shared: String, value: u256, _cap: Permission) acquires TokenHoldings {
+        let credit = find_credit(borrow_global_mut<TokenHoldings>(@dev), shared);
+
+        if (credit.isPositive) {
+            credit.value = credit.value + value;
+        } else {
+            if (value >= credit.value) {
+                credit.value = value - credit.value;
+                credit.isPositive = true;
+            } else {
+                credit.value = credit.value - value;
+            };
+        };
+    }
+
     public fun add_credit(shared: String, user: vector<u8>, value: u256, _cap: Permission) acquires TokenHoldings {
         Shared::assert_is_sub_owner(shared, user);
         let credit = find_credit(borrow_global_mut<TokenHoldings>(@dev), shared);
