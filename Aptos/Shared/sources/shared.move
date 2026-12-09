@@ -304,7 +304,8 @@ module dev::QiaraSharedV18 {
         Event::emit_shared_storage_event(utf8(b"Sub Owner Removed"), data);
     }
 
-    public entry fun change_used_ref_code(signer: &signer, name: String, _sub_owner: vector<u8>, new_used_ref_code: String) acquires SharedStorage {
+    // Removed because doesnt make sense that you can change it, this would allow people to bypass the ref code system (i.e they dont innitiate a ref code but can change it to one that exists and get the benefits later on after shared storage creation)
+    //public entry fun change_used_ref_code(signer: &signer, name: String, _sub_owner: vector<u8>, new_used_ref_code: String) acquires SharedStorage {
         let shared = borrow_global_mut<SharedStorage>(@dev);
         let sender_addr = signer::address_of(signer);
 
@@ -330,7 +331,7 @@ module dev::QiaraSharedV18 {
             Event::create_data_struct(utf8(b"used_ref_code"), utf8(b"string"), bcs::to_bytes(&new_used_ref_code)),
         ];
         Event::emit_shared_storage_event(utf8(b"Used Ref Code Updated"), data);
-    }
+    //}
 
     // ----------------------------------------------------------------
     // PERMISSIONLESS INTERFACE
