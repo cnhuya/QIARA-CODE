@@ -1778,7 +1778,7 @@ let (
         TokenVaults::fast_add_accumulated_rewards(token, actual_final_gas, TokenVaults::give_permission(&borrow_global<Permissions>(@dev).token_vaults));
         Points::add_experience(shared, actual_final_xp, Points::give_permission(&borrow_global<Permissions>(@dev).points));
 
-        Margin::add_credit_bypass_user(shared, user, referrer_gas_share, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
+        Margin::add_credit_bypass_user(shared, referrer_gas_share, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
         Points::add_experience(used_ref_code, referrer_xp_share, Points::give_permission(&borrow_global<Permissions>(@dev).points));
 
 
