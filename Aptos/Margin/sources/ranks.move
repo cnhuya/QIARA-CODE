@@ -487,6 +487,59 @@ module dev::QiaraRanksV100{
         (user_gas_savings, user_xp_bonus, referrer_gas_share, referrer_xp_share)
     }
 
+#[view]
+public fun calculate_ref_code_taxes_FIXED(
+    ref_code_gas_tax: u64,
+    ref_code_xp_tax: u64,
+    gas_fee: u256,
+    xp_earned: u256,
+): (u256, u256, u256, u256, u256, u256) {
+    let scale = 100_000_000;
+
+    // 1. Query raw base configuration parameters
+    let base_gas_reduction = storage::expect_u64(
+        storage::viewConstant(utf8(b"QiaraShared"), utf8(b"BASE_SHARED_FEE_REDUCTION"))
+    );
+    let base_xp_increase = storage::expect_u64(
+        storage::viewConstant(utf8(b"QiaraShared"), utf8(b"BASE_SHARED_XP_INCREASE"))
+    );
+
+    // No referrer used -> nobody gets a discount / bonus.
+    // Final fee and XP are just the originals.
+    if (ref_code_gas_tax == 0 && ref_code_xp_tax == 0) {
+        return (0, 0, 0, 0, gas_fee, xp_earned)
+    };
+
+    // 2. Fetch the calculated actual user rates
+    let (actual_gas_reduction, actual_xp_increase) =
+        calculate_actual_ref_code_taxes_from_shared(ref_code_gas_tax, ref_code_xp_tax);
+
+    // 3. Calculate gross base discount / bonus amounts
+    let base_gas_discount_amount = (gas_fee * (base_gas_reduction as u256)) / scale;
+    let base_xp_increase_amount  = (xp_earned * (base_xp_increase as u256)) / scale;
+
+    // 4. Calculate actual net user savings / bonus amounts
+    let user_gas_savings = (gas_fee * (actual_gas_reduction as u256)) / scale;
+    let user_xp_bonus    = (xp_earned * (actual_xp_increase as u256)) / scale;
+
+    // 5. Referrer's share = baseline − user's actual savings
+    let referrer_gas_share = base_gas_discount_amount - user_gas_savings;
+    let referrer_xp_share  = base_xp_increase_amount  - user_xp_bonus;
+
+    // 6. Final amounts the user actually pays / receives
+    let final_user_gas_fee = gas_fee   - user_gas_savings;
+    let final_user_gas_xp  = xp_earned + user_xp_bonus;
+
+    (
+        user_gas_savings,
+        user_xp_bonus,
+        referrer_gas_share,
+        referrer_xp_share,
+        final_user_gas_fee,
+        final_user_gas_xp,
+    )
+}
+
     fun calculate_fee_deduction(power: u8): u256{
         let deduction_percentage = (power as u256) * return_fee_deduction_per_power(); // each rank power gives 5% fee deductionpower as u256 * 5; // each rank power gives 5% fee deduction
         return deduction_percentage
