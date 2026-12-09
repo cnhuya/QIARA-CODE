@@ -441,6 +441,9 @@ module dev::QiaraRanksV100{
 
     #[view]
     public fun calculate_actual_ref_code_taxes_from_shared(ref_code_gas_tax: u64, ref_code_xp_tax: u64): (u64, u64) {
+        if(ref_code_gas_tax == 0 && ref_code_xp_tax == 0){
+            return (0, 0)
+        };
         let base_gas_reduction = storage::expect_u64(storage::viewConstant(utf8(b"QiaraShared"), utf8(b"BASE_SHARED_FEE_REDUCTION")));
         let base_xp_increase = storage::expect_u64(storage::viewConstant(utf8(b"QiaraShared"), utf8(b"BASE_SHARED_XP_INCREASE")));
 

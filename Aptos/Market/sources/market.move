@@ -1751,26 +1751,33 @@ public fun p_virtual_repay(
         let ownership = Shared::return_shared_ownership_new(shared);
         let (xp_tax, fee_tax) = Shared::extract_raw_params(ownership);
         let used_ref_code = Shared::extract_used_ref_code(ownership);
+        let (actual_gas_reduction_for_ref_code_user,actual_xp_earned_for_ref_code_user,referrer_gas_share,referrer_xp_share,actual_final_gas,actual_final_xp,) = Points::calculate_ref_code_taxes_FIXED(fee_tax, xp_tax, gas_fee, base_points_reward);
 
-        let (actual_gas_reduction_for_ref_code_user, actual_xp_earned_for_ref_code_user, actual_final_gas) = if (used_ref_code != utf8(b"")) {
-            let (amount_of_gas_reduced, xp_earned, actual_taxed_gas_fees_ref_code, actual_taxed_xp_ref_code) = Points::calculate_ref_code_taxes(fee_tax, xp_tax, gas_fee, base_points_reward);
-
+        // Only emit the shared-stats event when a referrer was actually used.
+        if (used_ref_code != utf8(b"")) {
             let data = vector[
-                Event::create_data_struct(utf8(b"used_ref_code"), utf8(b"string"), bcs::to_bytes(&used_ref_code)),
-                Event::create_data_struct(utf8(b"taxed_gas"), utf8(b"u256"), bcs::to_bytes(&actual_taxed_gas_fees_ref_code)),
-                Event::create_data_struct(utf8(b"taxed_xp"), utf8(b"u256"), bcs::to_bytes(&actual_taxed_xp_ref_code)),
+                Event::create_data_struct(
+                    utf8(b"used_ref_code"),
+                    utf8(b"string"),
+                    bcs::to_bytes(&used_ref_code),
+                ),
+                Event::create_data_struct(
+                    utf8(b"taxed_gas"),
+                    utf8(b"u256"),
+                    bcs::to_bytes(&referrer_gas_share),
+                ),
+                Event::create_data_struct(
+                    utf8(b"taxed_xp"),
+                    utf8(b"u256"),
+                    bcs::to_bytes(&referrer_xp_share),
+                ),
             ];
             Event::emit_qiara_shared_stats(data);
-            (amount_of_gas_reduced, xp_earned, gas_fee - (amount_of_gas_reduced + (actual_taxed_gas_fees_ref_code as u256)))
-        } else {
-            (0, 0, gas_fee)
         };
 
         Margin::remove_credit(shared, user, actual_final_gas, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
         TokenVaults::fast_add_accumulated_rewards(token, actual_final_gas, TokenVaults::give_permission(&borrow_global<Permissions>(@dev).token_vaults));
-
-        let points_reward = actual_xp_earned_for_ref_code_user;
-        Points::add_experience(shared, points_reward, Points::give_permission(&borrow_global<Permissions>(@dev).points));
+        Points::add_experience(shared, actual_final_xp, Points::give_permission(&borrow_global<Permissions>(@dev).points));
 
         // 9. SAVE USER CHECKPOINT INDICES (fee-index and reward-index writes removed)
         Margin::update_interest_index(shared, user, token, chain, provider, total_accumulated_interest, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
@@ -1782,7 +1789,7 @@ public fun p_virtual_repay(
             total_accumulated_interest,
             user_interest_accrued,
             0,                                   // was user_interest_reward (fees now claimed via claim_fees)
-            points_reward,
+            actual_final_xp,
             total_apr,
             borrow_apr,
             utilization,
@@ -1883,7 +1890,9 @@ public fun p_virtual_repay(
         let last = (last_update as u256);
         
         let time = now - last;
-        let incentive_points_reward = (user_deposited * time * base_points)  / precision_factor;
+        // (1000000000000000000000000000 * 1 * 100) / 1_000_000 / 1_000_000_000
+        //(2000000000000000000000000000 * 1 * 100) / 1_000_000 / 1_000_000_000
+        let incentive_points_reward = (user_deposited * time * base_points)  / precision_factor / 1_000_000_000;
 
         return incentive_points_reward 
     }
