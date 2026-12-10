@@ -109,6 +109,10 @@ module dev::QiaraOracleV18 {
         storage::expect_u64(storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"COMMITTEE_POOL_SIZE")))
     }
 
+    inline fun get_backend_address_fee_excepted(): address {
+        storage::expect_address(storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"BACKEND_ADDRESS_FEE_EXCEPTED")))
+    }
+    
     #[view]
     public fun get_oracle_config(): OracleConfig {
         OracleConfig {
@@ -131,63 +135,66 @@ module dev::QiaraOracleV18 {
     }
 
     // === 1. REQUEST PULL ROUND === //
-    public entry fun request_price_pull(caller: &signer, symbols: vector<String>) acquires Prices {
-        let state = borrow_global_mut<Prices>(@dev);
-        let now = timestamp::now_seconds();
-        let max_age = get_max_price_age_secs();
-        let required_quorum = get_required_quorum();
+public entry fun request_price_pull(caller: &signer, symbols: vector<String>) acquires Prices {
+    let state = borrow_global_mut<Prices>(@dev);
+    let now = timestamp::now_seconds();
+    let max_age = get_max_price_age_secs();
+    let required_quorum = get_required_quorum();
 
-        let round_id = state.next_round_id;
-        let needed = vector::empty<String>();
-        let len = vector::length(&symbols);
-        let i = 0;
+    let round_id = state.next_round_id;
+    let needed = vector::empty<String>();
+    let len = vector::length(&symbols);
+    let i = 0;
 
-        while (i < len) {
-            let sym = *vector::borrow(&symbols, i);
-            if (!map::contains_key(&state.prices, &sym)) {
-                map::upsert(&mut state.prices, sym, PriceStore {
-                    price: 0,
-                    publish_time: 0,
-                    round_id: 0,
-                    request_time: 0,
-                    settled: true,
-                    rewards_left: 0,
-                    submissions: vector::empty(),
-                });
-            };
-
-            let store = map::borrow_mut(&mut state.prices, &sym);
-            let expired = !store.settled && now > store.request_time + max_age;
-            let cooldown_ok = now >= store.request_time && now >= store.publish_time ;
-
-            if ((store.settled || expired) && cooldown_ok && !vector::contains(&needed, &sym)) {
-                store.round_id = round_id;
-                store.request_time = now;
-                store.settled = false;
-                store.rewards_left = required_quorum;
-                store.submissions = vector::empty();
-                vector::push_back(&mut needed, sym);
-            };
-            i = i + 1;
+    while (i < len) {
+        let sym = *vector::borrow(&symbols, i);
+        if (!map::contains_key(&state.prices, &sym)) {
+            map::upsert(&mut state.prices, sym, PriceStore {
+                price: 0,
+                publish_time: 0,
+                round_id: 0,
+                request_time: 0,
+                settled: true,
+                rewards_left: 0,
+                submissions: vector::empty(),
+            });
         };
 
-        let needed_len = vector::length(&needed);
-        if (needed_len == 0) return;
+        let store = map::borrow_mut(&mut state.prices, &sym);
+        let expired = !store.settled && now > store.request_time + max_age;
+        let cooldown_ok = now >= store.request_time && now >= store.publish_time ;
 
-        state.next_round_id = round_id + 1;
+        if ((store.settled || expired) && cooldown_ok && !vector::contains(&needed, &sym)) {
+            store.round_id = round_id;
+            store.request_time = now;
+            store.settled = false;
+            store.rewards_left = required_quorum;
+            store.submissions = vector::empty();
+            vector::push_back(&mut needed, sym);
+        };
+        i = i + 1;
+    };
 
+    let needed_len = vector::length(&needed);
+    if (needed_len == 0) return;
+
+    state.next_round_id = round_id + 1;
+
+    // 🟢 FIXED: Use != and the correct caller variable
+    if (get_backend_address_fee_excepted() != signer::address_of(caller)) {
         let total_fee = get_oracle_pull_request_fee() * required_quorum * needed_len;
         if (total_fee > 0) {
             coin::merge(&mut state.fee_escrow, coin::withdraw<AptosCoin>(caller, total_fee));
         };
+    };
 
-        let data = vector[
-            Event::create_data_struct(utf8(b"round_id"), utf8(b"u64"), bcs::to_bytes(&round_id)),
-            Event::create_data_struct(utf8(b"symbols"), utf8(b"vector<string>"), bcs::to_bytes(&needed)),
-            Event::create_data_struct(utf8(b"request_time"), utf8(b"u64"), bcs::to_bytes(&now)),
-        ];
-        Event::emit_oracle_event(utf8(b"Price Pull Request"), data);
-    }
+    let data = vector[
+        Event::create_data_struct(utf8(b"round_id"), utf8(b"u64"), bcs::to_bytes(&round_id)),
+        Event::create_data_struct(utf8(b"symbols"), utf8(b"vector<string>"), bcs::to_bytes(&needed)),
+        Event::create_data_struct(utf8(b"request_time"), utf8(b"u64"), bcs::to_bytes(&now)),
+    ];
+    Event::emit_oracle_event(utf8(b"Price Pull Request"), data);
+}
 
     // === 2. VALIDATOR ROUND SUBMISSION === //
     public entry fun batch_submit_pull_prices(caller: &signer,validator_shared: String,symbols: vector<String>,prices_vec: vector<u128>,round_id: u64,) acquires Prices {
