@@ -109,10 +109,13 @@ module dev::QiaraOracleV18 {
         storage::expect_u64(storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"COMMITTEE_POOL_SIZE")))
     }
 
-    inline fun get_backend_address_fee_excepted(): address {
-        storage::expect_address(storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"BACKEND_ADDRESS_FEE_EXCEPTED")))
-    }
-    
+inline fun get_backend_address_fee_excepted(): address {
+    // 🟢 Use expect_address_padded instead of expect_address or expect_string
+    storage::expect_address_padded(
+        storage::viewConstant(utf8(b"QiaraOracle"), utf8(b"BACKEND_ADDRESS_FEE_EXCEPTED"))
+    )
+}
+
     #[view]
     public fun get_oracle_config(): OracleConfig {
         OracleConfig {
