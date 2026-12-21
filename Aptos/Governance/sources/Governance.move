@@ -1,4 +1,4 @@
-module dev::QiaraGovernanceV45 {
+module dev::QiaraGovernanceV46 {
     use std::signer;
 use std::string::{Self, String, utf8};
     use std::vector;
@@ -7,7 +7,7 @@ use std::string::{Self, String, utf8};
     use aptos_framework::transaction_context;
     use aptos_framework::account::{Self, SignerCapability, create_signer_with_capability};
 
-    use dev::QiaraMarginV100 as Margin;
+    use dev::QiaraMarginV101 as Margin;
     use event::QiaraEventV1 as Event;
 use dev::QiaraSharedV18::{Self as Shared};
 use dev::QiaraStorageV26::{Self as storage};

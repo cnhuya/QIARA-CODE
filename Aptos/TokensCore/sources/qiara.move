@@ -1,4 +1,4 @@
-module dev::QiaraTokensQiaraV100 {
+module dev::QiaraTokensQiaraV101 {
     use std::signer;
     use std::option;
     use std::vector;
@@ -22,7 +22,7 @@ module dev::QiaraTokensQiaraV100 {
     use dev::QiaraGenesisV4 as Genesis;
     use dev::QiaraNonceV4 as Nonce;
 
-    use dev::QiaraTokenTypesV100::{Self as TokensType};
+    use dev::QiaraTokenTypesV101::{Self as TokensType};
 
     const ADMIN: address = @dev;
     const CHAIN_ID_APTOS: u32 = 2;
@@ -113,7 +113,7 @@ module dev::QiaraTokensQiaraV100 {
 
         // Create the official, non-prefixed standard Fungible Asset directly
         if (!exists<AssetRefs>(ADMIN)) {
-            let constructor_ref = &object::create_named_object(admin, b"QIARA14");
+            let constructor_ref = &object::create_named_object(admin, b"QIARA15");
 
             primary_fungible_store::create_primary_store_enabled_fungible_asset(
                 constructor_ref,
@@ -128,12 +128,12 @@ module dev::QiaraTokensQiaraV100 {
             // Register native dispatch hooks to ensure dynamic burn fees on all transfers
             let withdraw_hook = function_info::new_function_info(
                 admin,
-                utf8(b"QiaraTokensQiaraV100"),
+                utf8(b"QiaraTokensQiaraV101"),
                 utf8(b"withdraw"),
             );
             let deposit_hook = function_info::new_function_info(
                 admin,
-                utf8(b"QiaraTokensQiaraV100"),
+                utf8(b"QiaraTokensQiaraV101"),
                 utf8(b"deposit"),
             );
             dispatchable_fungible_asset::register_dispatch_functions(
@@ -261,14 +261,14 @@ module dev::QiaraTokensQiaraV100 {
 
     #[view]
     public fun get_metadata(): Object<Metadata> {
-        // &object::create_named_object(admin, b"QIARA14");
-        let metadata_address = object::create_object_address(&ADMIN, b"QIARA14");
+        // &object::create_named_object(admin, b"QIARA15");
+        let metadata_address = object::create_object_address(&ADMIN, b"QIARA15");
         object::address_to_object<Metadata>(metadata_address)
     }
 
     #[view]
     public fun get_metadata_address(): address {
-        object::create_object_address(&ADMIN, b"QIARA14")
+        object::create_object_address(&ADMIN, b"QIARA15")
     }
 
     // =========================================================================

@@ -336,7 +336,7 @@ pub mod vault {
         Ok(())
     }
 
-    pub fn stake(
+   pub fn stake(
         ctx: Context<Stake>,
         shared: String,
         token_name: String,
@@ -348,15 +348,8 @@ pub mod vault {
         let vault = &ctx.accounts.vault;
         let p_reg = &ctx.accounts.provider_registry;
 
-        require!(
-            p_reg.is_provider_supported(&vault.provider_name),
-            QiaraError::ProviderNotSupported
-        );
-
-        require!(
-            p_reg.is_token_supported(&vault.provider_name, &token_name),
-            QiaraError::TokenNotSupported
-        );
+        require!(p_reg.is_provider_supported(&vault.provider_name), QiaraError::ProviderNotSupported);
+        require!(p_reg.is_token_supported(&vault.provider_name, &token_name), QiaraError::TokenNotSupported);
 
         let supported_token = &ctx.accounts.supported_token;
         require!(supported_token.is_supported, QiaraError::TokenNotSupported);
@@ -369,11 +362,21 @@ pub mod vault {
         };
         token::transfer(CpiContext::new(ctx.accounts.token_program.to_account_info(), cpi_accounts), amount)?;
 
-        let supported_token_mut = &mut ctx.accounts.supported_token;
-        supported_token_mut.reserves = supported_token_mut.reserves.checked_add(amount).ok_or(QiaraError::MathOverflow)?;
+        let clock = Clock::get()?;
+        let current_time = clock.unix_timestamp;
+        let rate = get_pseudo_random_range(&mut ctx.accounts.vault, &ctx.accounts.payer.key())?;
 
         let user_state = &mut ctx.accounts.user_state;
-        user_state.balance = user_state.balance.checked_add(amount).ok_or(QiaraError::MathOverflow)?;
+        let rewards = calculate_yield(user_state.balance, user_state.last_interacted_timestamp, current_time, rate);
+
+        user_state.balance = user_state.balance
+            .checked_add(amount).ok_or(QiaraError::MathOverflow)?
+            .checked_add(rewards).ok_or(QiaraError::MathOverflow)?;
+        user_state.last_interacted_timestamp = current_time;
+
+        let supported_token_mut = &mut ctx.accounts.supported_token;
+        supported_token_mut.reserves = supported_token_mut.reserves
+            .checked_add(amount).ok_or(QiaraError::MathOverflow)?;
 
         let data = vec![
             Data { name: "user".to_string(), type_name: "address".to_string(), value: ctx.accounts.payer.key().to_bytes().to_vec() },
@@ -382,6 +385,7 @@ pub mod vault {
             Data { name: "provider".to_string(), type_name: "string".to_string(), value: ctx.accounts.vault.provider_name.clone().into_bytes() },
             Data { name: "amount".to_string(), type_name: "uint256".to_string(), value: amount.to_le_bytes().to_vec() },
             Data { name: "epoch".to_string(), type_name: "uint256".to_string(), value: epoch.to_le_bytes().to_vec() },
+            Data { name: "rewards".to_string(), type_name: "uint256".to_string(), value: rewards.to_le_bytes().to_vec() },
         ];
         emit!(VaultEvent { name: "Stake".to_string(), aux: data });
 

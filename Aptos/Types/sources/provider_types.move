@@ -1,4 +1,4 @@
-module dev::QiaraProviderTypesV100 {
+module dev::QiaraProviderTypesV101 {
     use std::string::{String, utf8};
     use std::vector;
     use std::signer;

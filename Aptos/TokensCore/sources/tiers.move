@@ -1,4 +1,4 @@
-module dev::QiaraTokensTiersV100
+module dev::QiaraTokensTiersV101
 {
     use std::signer;
     use std::string::{Self as String, String, utf8};

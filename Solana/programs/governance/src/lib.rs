@@ -8,7 +8,6 @@ pub mod governance_interface {
     use super::*;
 
 pub fn m_propose(ctx: Context<MPropose>, params: ProposeParams) -> Result<()> {
-        require!(params.duration > 0, GovernanceError::InvalidDuration);
         require!(params.execution_hash.len() == 32, GovernanceError::InvalidExecutionHashLength);
 
         let sender = ctx.accounts.sender.key();
@@ -20,7 +19,6 @@ pub fn m_propose(ctx: Context<MPropose>, params: ProposeParams) -> Result<()> {
             events::create_data_struct("name".to_string(), "string".to_string(), params.name.as_bytes().to_vec()),
             events::create_data_struct("desc".to_string(), "string".to_string(), params.desc.as_bytes().to_vec()),
             events::create_data_struct("source_code".to_string(), "string".to_string(), params.source_code.as_bytes().to_vec()),
-            events::create_data_struct("duration".to_string(), "u64".to_string(), params.duration.to_le_bytes().to_vec()),
             events::create_data_struct("execution_hash".to_string(), "bytes".to_string(), params.execution_hash),
         ];
 
@@ -61,7 +59,6 @@ pub struct ProposeParams {
     pub name: String,
     pub desc: String,
     pub source_code: String,
-    pub duration: u64,
     pub execution_hash: Vec<u8>,
 }
 
@@ -83,8 +80,6 @@ pub struct MVote<'info> {
 
 #[error_code]
 pub enum GovernanceError {
-    #[msg("Duration must be greater than zero.")]
-    InvalidDuration,
     #[msg("Execution hash must be 32 bytes.")]
     InvalidExecutionHashLength,
 }

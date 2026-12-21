@@ -1,5 +1,5 @@
     [package]
-    name = "QiaraBridgeV114"
+    name = "QiaraBridgeV115"
     version = "2.1.1"
     authors = []
 
@@ -17,27 +17,27 @@ local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-stdlib"
 
 [dependencies.AptosFramework]
 local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-framework"
-    [dependencies.QiaraTokensV100]
+    [dependencies.QiaraTokensV101]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/TokensCore'
 
-    [dependencies.QiaraGovernanceV45]
+    [dependencies.QiaraGovernanceV46]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Governance'
 
-    [dependencies.QiaraTypesV100]
+    [dependencies.QiaraTypesV101]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Types'
 
-    [dependencies.QiaraMarginV100]
+    [dependencies.QiaraMarginV101]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Margin'
 
-    [dependencies.QiaraVaultsV124]
+    [dependencies.QiaraVaultsV125]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Market'
@@ -57,7 +57,7 @@ local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-framewor
     rev = 'main'
     subdir = 'Aptos/Storage'
 
-    [dependencies.QiaraPerpsV92]
+    [dependencies.QiaraPerpsV93]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Perpetuals'
