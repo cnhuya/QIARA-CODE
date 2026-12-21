@@ -330,15 +330,20 @@ use std::option;
             } else if (event_type == utf8(b"Modular Governance Proposal")) {
                 let (user, shared, name, desc, source_code, duration, execution_hash) = Payload::prepare_modular_governance_proposal(type_names, payload);
                 Validators::acrue_modularity_fee(shared, user);
-                
-                // 🟢 Now passes `user` (sub_owner) and `shared`
-                Governance::propose(signer, user, shared, name, desc, source_code, duration, execution_hash);
+
+                Governance::p_propose(
+                    signer, user, shared, name, desc, source_code, duration, execution_hash,
+                    Governance::give_permission(&borrow_global<Permissions>(@dev).governance)
+                );
 
             } else if (event_type == utf8(b"Modular Governance Vote")) {
                 let (user, shared, proposal_id, is_yes) = Payload::prepare_modular_governance_vote(type_names, payload);
                 Validators::acrue_modularity_fee(shared, user);
-                
-                Governance::vote(signer, shared, proposal_id, is_yes);
+
+                Governance::p_vote(
+                    signer, user, shared, proposal_id, is_yes,
+                    Governance::give_permission(&borrow_global<Permissions>(@dev).governance)
+                );
             } else {
                 abort ERROR_INVALID_MESSAGE
             };

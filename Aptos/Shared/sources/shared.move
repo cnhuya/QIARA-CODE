@@ -35,9 +35,6 @@ module dev::QiaraSharedV18 {
     const ERROR_ALREADY_USING_SOME_REF_CODE: u64 = 16;
     const MAX_ALLOWED_TAX: u64 = 100_000_000;
     
-    // === NEW ERRORS === //
-    const ERROR_FUNGIBLE_STORE_ALREADY_EXISTS: u64 = 14;
-    const ERROR_FUNGIBLE_STORE_DOESNT_EXISTS: u64 = 15;
 
     // === ACCESS === //
     struct Access has store, key, drop {}

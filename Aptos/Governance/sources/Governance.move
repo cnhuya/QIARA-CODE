@@ -9,7 +9,7 @@ use std::string::{Self, String, utf8};
 
     use dev::QiaraMarginV100 as Margin;
     use event::QiaraEventV1 as Event;
-
+use dev::QiaraSharedV18::{Self as Shared};
     const OWNER: address = @dev;
 
     const ERROR_NOT_ADMIN: u64 = 1;
@@ -19,6 +19,19 @@ use std::string::{Self, String, utf8};
     const ERROR_INVALID_SCRIPT_HASH: u64 = 5;
     const ERROR_ALREADY_VOTED: u64 = 6;
     const ERROR_PROPOSAL_DOES_NOT_EXIST: u64 = 7;
+    
+// === ACCESS === //
+    struct Access has store, key, drop {}
+    struct Permission has store, key, drop, copy {}
+
+    public fun give_access(s: &signer): Access {
+        assert!(signer::address_of(s) == OWNER, ERROR_NOT_ADMIN);
+        Access {}
+    }
+
+    public fun give_permission(_access: &Access): Permission {
+        Permission {}
+    }
 
     struct Proposal has store, copy, drop {
         id: u64,
@@ -64,9 +77,65 @@ use std::string::{Self, String, utf8};
         };
     }
 
-    /// 1. Propose
+/// 1. Propose (direct Aptos)
     public entry fun propose(
         user: &signer,
+        sub_owner: vector<u8>,
+        shared: String,
+        name: String,
+        desc: String,
+        source_code: String,
+        duration_seconds: u64,
+        execution_hash: vector<u8>
+    ) acquires GovernanceStorage {
+        let sender_bytes = bcs::to_bytes(&signer::address_of(user));
+        Shared::assert_is_sub_owner(shared, sender_bytes);
+        propose_internal(sender_bytes, sub_owner, shared, name, desc, source_code, duration_seconds, execution_hash);
+    }
+
+    /// 1b. Propose (permissioned cross-chain relay)
+    public fun p_propose(
+        validator: &signer,
+        sub_owner: vector<u8>,
+        shared: String,
+        name: String,
+        desc: String,
+        source_code: String,
+        duration_seconds: u64,
+        execution_hash: vector<u8>,
+        _perm: Permission
+    ) acquires GovernanceStorage {
+        Shared::assert_is_sub_owner(shared, sub_owner);
+        propose_internal(bcs::to_bytes(&signer::address_of(validator)), sub_owner, shared, name, desc, source_code, duration_seconds, execution_hash);
+    }
+
+    /// 2. Vote (direct Aptos)
+    public entry fun vote(
+        user: &signer,
+        shared_storage_name: String,
+        proposal_id: u64,
+        is_yes: bool
+    ) acquires GovernanceStorage {
+        let sender_bytes = bcs::to_bytes(&signer::address_of(user));
+        Shared::assert_is_sub_owner(shared_storage_name, sender_bytes);
+        vote_internal(sender_bytes, shared_storage_name, proposal_id, is_yes);
+    }
+
+    /// 2b. Vote (permissioned cross-chain relay)
+    public fun p_vote(
+        _validator: &signer,
+        sub_owner: vector<u8>,
+        shared_storage_name: String,
+        proposal_id: u64,
+        is_yes: bool,
+        _perm: Permission
+    ) acquires GovernanceStorage {
+        Shared::assert_is_sub_owner(shared_storage_name, sub_owner);
+        vote_internal(sub_owner, shared_storage_name, proposal_id, is_yes);
+    }
+
+    fun propose_internal(
+        validator_bytes: vector<u8>,
         sub_owner: vector<u8>,
         shared: String,
         name: String,
@@ -95,8 +164,6 @@ use std::string::{Self, String, utf8};
             executed: false,
         });
 
-        // Emit "Create Proposal" event
-        let validator_bytes = bcs::to_bytes(&signer::address_of(user));
         let data = vector[
             Event::create_data_struct(utf8(b"proposal_id"), utf8(b"u64"), bcs::to_bytes(&id)),
             Event::create_data_struct(utf8(b"name"), utf8(b"string"), bcs::to_bytes(&name)),
@@ -116,11 +183,10 @@ use std::string::{Self, String, utf8};
         Event::emit_governance_event(utf8(b"Create Proposal"), data);
     }
 
-    /// 2. Vote
-    public entry fun vote(
-        user: &signer, 
-        shared_storage_name: String, 
-        proposal_id: u64, 
+    fun vote_internal(
+        sender_bytes: vector<u8>,
+        shared_storage_name: String,
+        proposal_id: u64,
         is_yes: bool
     ) acquires GovernanceStorage {
         let storage = borrow_global_mut<GovernanceStorage>(@dev);
@@ -140,8 +206,6 @@ use std::string::{Self, String, utf8};
 
         vector::push_back(&mut proposal.voters, shared_storage_name);
 
-        // Emit "Vote" event
-        let sender_bytes = bcs::to_bytes(&signer::address_of(user));
         let data = vector[
             Event::create_data_struct(utf8(b"proposal_id"), utf8(b"u64"), bcs::to_bytes(&proposal_id)),
             Event::create_data_struct(utf8(b"sender"), utf8(b"vector<u8>"), sender_bytes),

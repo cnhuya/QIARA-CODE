@@ -7,12 +7,19 @@ module dev::QiaraPerpsOrdersV92 {
     use std::timestamp;
     use event::QiaraEventV1::{Self as Event};
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
+
+    use dev::QiaraLiquidityV124::{Self as Liquidity};
+    use dev::QiaraChainTypesV100::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV100::{Self as TokensTypes};
+
     // === ERRORS === //
     const ERROR_NOT_ADMIN: u64 = 0;
     const ERROR_ID_OUT_OF_BOUNDS: u64 = 1;
     const ERROR_REQUEST_WITH_THIS_ID_DOESNT_EXIST: u64 = 2;
     const ERROR_SHARED_MISMATCH: u64 = 3;
     const ERROR_SIGNER_DOESNT_MATCH_USER: u64 = 4;
+    const ERROR_INVALID_ORDER_PARAMS: u64 = 5;
+    const ERROR_INSUFFICIENT_VAULT_LIQUIDITY: u64 = 6;
 
 // === ACCESS === //
     struct Access has store, key, drop {}
@@ -79,6 +86,9 @@ module dev::QiaraPerpsOrdersV92 {
 
 // Native Interface
     public entry fun create_limit_order(_signer: &signer, shared: String, user: vector<u8>, asset: String, size: u64, desired_price: u128, isLong: bool, leverage: u32, reserve_chain: String, reserve_provider: String, reserve_token: String) acquires Orders, OrdersCounter {
+        
+        validate_order_creation(&asset, size, leverage, reserve_chain, reserve_provider, reserve_token);
+        
         assert!(bcs::to_bytes(&signer::address_of(_signer)) == user, ERROR_SIGNER_DOESNT_MATCH_USER);
         Shared::assert_is_sub_owner(shared, user);
         
@@ -122,6 +132,9 @@ module dev::QiaraPerpsOrdersV92 {
         assert!(bcs::to_bytes(&signer::address_of(_signer)) == user, ERROR_SIGNER_DOESNT_MATCH_USER);
         Shared::assert_is_sub_owner(shared, user);
        
+        assert!(!vector::is_empty(&sizes) && vector::length(&periods) == vector::length(&sizes), ERROR_INVALID_ORDER_PARAMS);
+        validate_order_creation(&asset, *vector::borrow(&sizes, 0), leverage, reserve_chain, reserve_provider, reserve_token);
+
         let counter = borrow_global_mut<OrdersCounter>(@dev);
         let orders = borrow_global_mut<Orders>(@dev);
 
@@ -210,6 +223,9 @@ module dev::QiaraPerpsOrdersV92 {
 
 // Permissionless Interface
     public fun p_create_limit_order(validator: &signer, shared: String, user: vector<u8>, asset: String, size: u64, desired_price: u128, isLong: bool, leverage: u32, reserve_chain: String, reserve_provider: String, reserve_token: String, perm: Permission) acquires Orders, OrdersCounter {
+        
+        validate_order_creation(&asset, size, leverage, reserve_chain, reserve_provider, reserve_token);
+        
         Shared::assert_is_sub_owner(shared, user);
         
         let counter = borrow_global_mut<OrdersCounter>(@dev);
@@ -251,6 +267,9 @@ module dev::QiaraPerpsOrdersV92 {
     public fun p_create_twap_order(validator: &signer, shared: String, user: vector<u8>, asset: String, periods: vector<u64>, sizes: vector<u64>, isLong: bool, leverage: u32, reserve_chain: String, reserve_provider: String, reserve_token: String, perm: Permission) acquires Orders, OrdersCounter {
         Shared::assert_is_sub_owner(shared, user);
         
+        assert!(!vector::is_empty(&sizes) && vector::length(&periods) == vector::length(&sizes), ERROR_INVALID_ORDER_PARAMS);
+        validate_order_creation(&asset, *vector::borrow(&sizes, 0), leverage, reserve_chain, reserve_provider, reserve_token);
+
         let counter = borrow_global_mut<OrdersCounter>(@dev);
         let orders = borrow_global_mut<Orders>(@dev);
 
@@ -335,6 +354,24 @@ module dev::QiaraPerpsOrdersV92 {
         table::remove(&mut orders.twap_orders, id);
     }
 
+
+fun validate_order_creation(
+        asset: &String,
+        size: u64,
+        leverage: u32,
+        reserve_chain: String,
+        reserve_provider: String,
+        reserve_token: String,
+    ) {
+        assert!(size > 0 && leverage >= 100, ERROR_INVALID_ORDER_PARAMS);
+        TokensTypes::ensure_valid_token_nick_name(*asset);
+        ChainTypes::ensure_valid_chain_name(reserve_chain);
+        TokensTypes::ensure_valid_token_nick_name(reserve_token);
+
+        let (avail_liquidity, _, total_deposited, _, _, _, _, _, _, _, _, _, _, _) =
+            Liquidity::return_raw_vault(reserve_token, reserve_chain, reserve_provider);
+        assert!(total_deposited > 0 && avail_liquidity > 0, ERROR_INSUFFICIENT_VAULT_LIQUIDITY);
+    }
 
 
 /// === VIEW FUNCTIONS ===

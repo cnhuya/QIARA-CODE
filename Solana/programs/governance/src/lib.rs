@@ -88,7 +88,7 @@ pub mod governance_interface {
                 proposal_id.to_le_bytes().to_vec(),
             ),
             events::create_data_struct(
-                "is_yes".to_string(),
+                "isYes".to_string(),
                 "bool".to_string(),
                 vec![if is_yes { 1 } else { 0 }],
             ),

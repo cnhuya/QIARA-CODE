@@ -40,6 +40,7 @@ module dev::QiaraPerpsV92 {
     const ERROR_INSUFFICIENT_MARGIN: u64 = 12;
     const ERROR_PENDING_PERP_DEBT: u64 = 13;
     const ERROR_POSITION_NOT_LIQUIDATABLE: u64 = 14;
+    const ERROR_INSUFFICIENT_VAULT_LIQUIDITY: u64 = 15;
 
     const FUNDING_SCALE: u128 = 1_000_000_000_000;
     const MAX_FUNDING_APR: u256 = 100_000_000_000; // 10% APR at 100% skew (1e12 scale)
@@ -570,7 +571,8 @@ module dev::QiaraPerpsV92 {
             let (reserved_target, lev_target) = compute_reserve_and_leverage_targets(
                 added_size, price, asset_denom, (leverage as u256), copy reserve_token
             );
-
+            assert_vault_liquidity(copy reserve_token, copy reserve_chain, copy reserve_provider, reserved_target);
+            
             position.reserved_amount = if (reserved_target > 0) {
                 let req_u64 = ((reserved_target / SCALE_1E18) as u64);
                 if (req_u64 > 0) {
@@ -581,7 +583,7 @@ module dev::QiaraPerpsV92 {
                     )
                 } else { 0 }
             } else { 0 };
-
+            assert!(position.reserved_amount > 0 || reserved_target == 0, ERROR_INSUFFICIENT_VAULT_LIQUIDITY);
             position.leverage_borrowed_amount = lev_target;
             if (lev_target > 0) {
                 Liquidity::add_perp_leverage_borrow(
@@ -739,7 +741,7 @@ module dev::QiaraPerpsV92 {
                 let (flip_res_target, flip_lev_target) = compute_reserve_and_leverage_targets(
                     remaining_size, price, asset_denom, (leverage as u256), copy reserve_token
                 );
-
+                assert_vault_liquidity(copy reserve_token, copy reserve_chain, copy reserve_provider, flip_res_target);
                 position.reserved_amount = if (flip_res_target > 0) {
                     let req_u64 = ((flip_res_target / SCALE_1E18) as u64);
                     if (req_u64 > 0) {
@@ -932,7 +934,7 @@ module dev::QiaraPerpsV92 {
         let (new_res_target, new_lev_target) = compute_reserve_and_leverage_targets(
             (position.size as u256), asset_price, asset_denom, (position.leverage as u256), copy new_reserve_token
         );
-
+assert_vault_liquidity(copy new_reserve_token, copy new_reserve_chain, copy new_reserve_provider, new_res_target);
         position.reserved_amount = if (new_res_target > 0) {
             let req_u64 = ((new_res_target / SCALE_1E18) as u64);
             if (req_u64 > 0) {
@@ -954,14 +956,15 @@ module dev::QiaraPerpsV92 {
         };
     }
 
-
    fun adjust_same_vault_borrows(signer: &signer,perms: &Permissions,position: &mut Position,shared: String,user: vector<u8>,new_reserved_target: u256,new_lev_target: u256,) {
     let r_token = position.reserve_token;
     let r_chain = position.reserve_chain;
     let r_provider = position.reserve_provider;
 
-    if (new_reserved_target > position.reserved_amount) {
-        let delta_u64 = (((new_reserved_target - position.reserved_amount) / SCALE_1E18) as u64);
+if (new_reserved_target > position.reserved_amount) {
+        let delta_scaled = new_reserved_target - position.reserved_amount;
+        assert_vault_liquidity(copy r_token, copy r_chain, copy r_provider, delta_scaled);
+        let delta_u64 = ((delta_scaled / SCALE_1E18) as u64);
         if (delta_u64 > 0) {
             let actual = Market::p_virtual_borrow(
                 signer, copy shared, copy user,
@@ -1000,7 +1003,7 @@ module dev::QiaraPerpsV92 {
         );
         position.leverage_borrowed_amount = new_lev_target;
     };
-}
+    }
 
     fun accrue_position_interest(position: &mut Position, now: u64) {
         let dt = if (now > position.last_update) { ((now - position.last_update) as u256) } else { 0 };
@@ -1026,6 +1029,18 @@ module dev::QiaraPerpsV92 {
     fun compute_used_margin_usd(size: u256, price: u256, asset_denom: u256, leverage: u256): u256 {
         if (size == 0 || leverage == 0 || asset_denom == 0) { return 0 };
         (size * price * 100 * SCALE_1E18) / (asset_denom * leverage)
+    }
+
+    fun assert_vault_liquidity(
+        token: String,
+        chain: String,
+        provider: String,
+        needed_scaled: u256
+    ) {
+        if (needed_scaled == 0) { return };
+        let (avail_liquidity, _, total_deposited, _, _, _, _, _, _, _, _, _, _, _) =
+            Liquidity::return_raw_vault(token, chain, provider);
+        assert!(total_deposited > 0 && avail_liquidity >= needed_scaled, ERROR_INSUFFICIENT_VAULT_LIQUIDITY);
     }
 
     fun compute_reserve_and_leverage_targets(position_size: u256,asset_price: u256,asset_denom: u256,leverage: u256,reserve_token: String,): (u256, u256) {
