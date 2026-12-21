@@ -168,6 +168,7 @@ module dev::QiaraStorageV26{
         //register_constant<u64>(admin, utf8(b"QiaraMargin"), utf8(b"DEFLATIONARY_MISSING_LTV_INCREASE"), 2_500_000, true, false, ); // 5%
 
         register_constant<u64>(admin, utf8(b"QiaraGovernance"), utf8(b"MINIMUM_TOKENS_TO_PROPOSE"), 100_000_000, true, false, ); // 100 Qiara Tokens
+        register_constant<u64>(admin, utf8(b"QiaraGovernance"), utf8(b"PROPOSAL_DURATION"), 604800, true, false, ); // 1 WEEK
         register_constant<u64>(admin, utf8(b"QiaraGovernance"), utf8(b"BURN_TAX"), 1_000_000, true, false, ); // 1 Qiara Token
         register_constant<u64>(admin, utf8(b"QiaraGovernance"), utf8(b"MINIMUM_TOTAL_VOTES_PERCENTAGE_SUPPLY"), 1_000_000, true, false, ); // 1%
         register_constant<u64>(admin, utf8(b"QiaraGovernance"), utf8(b"MINIMUM_QUARUM_FOR_PROPOSAL_TO_PASS"), 500, true, false, ); // 50.0%
@@ -236,6 +237,7 @@ module dev::QiaraStorageV26{
         register_constant<u64>(admin, utf8(b"QiaraOracle"), utf8(b"MAX_CLAMP_PRICE_STEP"), 1_000_000, true, false, ); // 1%
         register_constant<u64>(admin, utf8(b"QiaraOracle"), utf8(b"ORACLE_PULL_REQUEST_APTOS_FEE"), 10_000, true, false, ); // 0.0001 APT per asset per quorum signer
         register_constant<u64>(admin, utf8(b"QiaraOracle"), utf8(b"MAX_PRICE_AGE_SECS"), 10, true, false, ); // 0.0001 APT per asset per quorum signer
+        register_constant<vector<u8>>(admin, utf8(b"QiaraOracle"), utf8(b"BACKEND_ADDRESS_FEE_EXCEPTED"), x"52ba8d6981dd1fdc1495a19fc689fb618a18497369e4cde94d32d600ee8bdfdd", true, false, ); // 0,1%
         register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"BASE_PROFIT_FEE_RATE"), 100_000 , true, false, ); // 0.1%
         register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"ZOMBIE_GRACE_SECONDS"), 604_800 , true, false, ); // 7 days
         register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"ZOMBIE_BANKRUPTCY_THRESHOLD_BPS"), 95_000_000 , true, false, ); // 95%
@@ -252,7 +254,8 @@ module dev::QiaraStorageV26{
  //register_constant<u64>(admin, utf8(b"QiaraGas"), utf8(b"MINIMUM_PERP_RESERVE_RATIO"), 50_000, true,  true, ); // 0.05x
   //register_constant<u64>(admin, utf8(b"QiaraGas"), utf8(b"MAX_RESERVE_HISTORY"), 5, true,  true, ); // 5 ENTRIES
   //register_constant<u64>(admin, utf8(b"QiaraOracle"), utf8(b"MAX_PRICE_AGE_SECS"), 10, true, false, ); // 0.0001 APT per asset per quorum signer
-register_constant<vector<u8>>(admin, utf8(b"QiaraOracle"), utf8(b"BACKEND_ADDRESS_FEE_EXCEPTED"), x"52ba8d6981dd1fdc1495a19fc689fb618a18497369e4cde94d32d600ee8bdfdd", true, false, ); // 0,1%
+//register_constant<vector<u8>>(admin, utf8(b"QiaraOracle"), utf8(b"BACKEND_ADDRESS_FEE_EXCEPTED"), x"52ba8d6981dd1fdc1495a19fc689fb618a18497369e4cde94d32d600ee8bdfdd", true, false, ); // 0,1%
+ register_constant<u64>(admin, utf8(b"QiaraGovernance"), utf8(b"PROPOSAL_DURATION"), 604800, true, false, ); // 1 WEEK
   //register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"BASE_PROFIT_FEE_RATE"), 100_000 , true, false, ); // 0.1%
   //register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"ZOMBIE_GRACE_SECONDS"), 604_800 , true, false, ); // 7 days
   //register_constant<u64>(admin, utf8(b"QiaraPerps"), utf8(b"ZOMBIE_BANKRUPTCY_THRESHOLD_BPS"), 95_000_000 , true, false, ); // 95%

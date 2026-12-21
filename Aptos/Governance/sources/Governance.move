@@ -10,6 +10,7 @@ use std::string::{Self, String, utf8};
     use dev::QiaraMarginV100 as Margin;
     use event::QiaraEventV1 as Event;
 use dev::QiaraSharedV18::{Self as Shared};
+use dev::QiaraStorageV26::{Self as storage};
     const OWNER: address = @dev;
 
     const ERROR_NOT_ADMIN: u64 = 1;
@@ -85,12 +86,11 @@ use dev::QiaraSharedV18::{Self as Shared};
         name: String,
         desc: String,
         source_code: String,
-        duration_seconds: u64,
         execution_hash: vector<u8>
     ) acquires GovernanceStorage {
         let sender_bytes = bcs::to_bytes(&signer::address_of(user));
         Shared::assert_is_sub_owner(shared, sender_bytes);
-        propose_internal(sender_bytes, sub_owner, shared, name, desc, source_code, duration_seconds, execution_hash);
+        propose_internal(sender_bytes, sub_owner, shared, name, desc, source_code, execution_hash);
     }
 
     /// 1b. Propose (permissioned cross-chain relay)
@@ -101,12 +101,11 @@ use dev::QiaraSharedV18::{Self as Shared};
         name: String,
         desc: String,
         source_code: String,
-        duration_seconds: u64,
         execution_hash: vector<u8>,
         _perm: Permission
     ) acquires GovernanceStorage {
         Shared::assert_is_sub_owner(shared, sub_owner);
-        propose_internal(bcs::to_bytes(&signer::address_of(validator)), sub_owner, shared, name, desc, source_code, duration_seconds, execution_hash);
+        propose_internal(bcs::to_bytes(&signer::address_of(validator)), sub_owner, shared, name, desc, source_code, execution_hash);
     }
 
     /// 2. Vote (direct Aptos)
@@ -141,9 +140,11 @@ use dev::QiaraSharedV18::{Self as Shared};
         name: String,
         desc: String,
         source_code: String,
-        duration_seconds: u64,
         execution_hash: vector<u8>
     ) acquires GovernanceStorage {
+
+        let duration_seconds = storage::expect_u64(storage::viewConstant(utf8(b"QiaraGovernance"), utf8(b"PROPOSAL_DURATION")))
+        assert!(vector::length(&execution_hash) == 32, ERROR_INVALID_SCRIPT_HASH);
         let storage = borrow_global_mut<GovernanceStorage>(@dev);
         let id = vector::length(&storage.proposals);
         let created_at = timestamp::now_seconds();
