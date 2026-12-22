@@ -1,0 +1,2 @@
+agave-install init v4.5.0
+solana --version

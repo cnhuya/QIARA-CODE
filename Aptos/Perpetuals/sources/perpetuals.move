@@ -121,6 +121,7 @@ module dev::QiaraPerpsV93 {
         reserve_token: String,
         reserved_amount: u256,          // 1e18-scaled 9-dec, liquidity reserve (affects utilization)
         leverage_borrowed_amount: u256, // 1e18-scaled 9-dec, size * leverage (does NOT affect utilization)
+        borrow_index_snapshot: u256, // to correctly calculate user borrow apr
     }
 
     struct ViewPosition has copy, drop, store, key {
@@ -567,6 +568,7 @@ module dev::QiaraPerpsV93 {
             position.reserve_chain = copy reserve_chain;
             position.reserve_provider = copy reserve_provider;
             position.reserve_token = copy reserve_token;
+            position.borrow_index_snapshot = Liquidity::accrue_perp_borrow_index(copy reserve_token, copy reserve_chain, copy reserve_provider);
 
             let (reserved_target, lev_target) = compute_reserve_and_leverage_targets(
                 added_size, price, asset_denom, (leverage as u256), copy reserve_token
@@ -737,6 +739,7 @@ module dev::QiaraPerpsV93 {
                 position.reserve_chain = copy reserve_chain;
                 position.reserve_provider = copy reserve_provider;
                 position.reserve_token = copy reserve_token;
+                position.borrow_index_snapshot = Liquidity::accrue_perp_borrow_index(copy reserve_token, copy reserve_chain, copy reserve_provider);
 
                 let (flip_res_target, flip_lev_target) = compute_reserve_and_leverage_targets(
                     remaining_size, price, asset_denom, (leverage as u256), copy reserve_token
@@ -926,6 +929,7 @@ module dev::QiaraPerpsV93 {
         position.reserve_chain = copy new_reserve_chain;
         position.reserve_provider = copy new_reserve_provider;
         position.reserve_token = copy new_reserve_token;
+        position.borrow_index_snapshot = Liquidity::accrue_perp_borrow_index(copy new_reserve_token, copy new_reserve_chain, copy new_reserve_provider);
 
         let meta = TokensMetadata::get_coin_metadata_by_symbol(asset_name);
         let asset_price = (TokensMetadata::get_coin_metadata_price(&meta) as u256);
@@ -1006,24 +1010,32 @@ if (new_reserved_target > position.reserved_amount) {
     }
 
     fun accrue_position_interest(position: &mut Position, now: u64) {
-        let dt = if (now > position.last_update) { ((now - position.last_update) as u256) } else { 0 };
-        if (dt > 0 && position.size > 0) {
-            let pending = compute_pending_interest(position, now);
-            position.accrued_interest = position.accrued_interest + pending;
+        if (position.size > 0) {
+            let current_idx = Liquidity::accrue_perp_borrow_index(
+                copy position.reserve_token, copy position.reserve_chain, copy position.reserve_provider
+            );
+            if (current_idx > position.borrow_index_snapshot) {
+                let principal = position.reserved_amount + position.leverage_borrowed_amount;
+                if (principal > 0) {
+                    let delta = (principal * (current_idx - position.borrow_index_snapshot)) / SCALE_1E18;
+                    position.accrued_interest = position.accrued_interest + delta;
+                };
+            };
+            position.borrow_index_snapshot = current_idx;
         };
         position.last_update = now;
     }
 
-    fun compute_pending_interest(position: &Position, now: u64): u256 {
-        if (position.size == 0 || now <= position.last_update) { return 0 };
+    fun compute_pending_interest(position: &Position, _now: u64): u256 {
+        if (position.size == 0) { return 0 };
         let principal = position.reserved_amount + position.leverage_borrowed_amount;
         if (principal == 0) { return 0 };
 
-        let dt = (now - position.last_update) as u256;
-        let (_, _, _, borrow_apr) = Liquidity::return_raw_data_vault(
-            position.reserve_token, position.reserve_chain, position.reserve_provider
+        let current_idx = Liquidity::get_perp_borrow_index(
+            copy position.reserve_token, copy position.reserve_chain, copy position.reserve_provider
         );
-        (principal * borrow_apr * dt) / (RATE_SCALE_1E8 * (YEAR_SECONDS as u256))
+        if (current_idx <= position.borrow_index_snapshot) { return 0 };
+        (principal * (current_idx - position.borrow_index_snapshot)) / SCALE_1E18
     }
 
     fun compute_used_margin_usd(size: u256, price: u256, asset_denom: u256, leverage: u256): u256 {
@@ -1088,6 +1100,7 @@ if (new_reserved_target > position.reserved_amount) {
         position.reserve_token = utf8(b"");
         position.reserved_amount = 0;
         position.leverage_borrowed_amount = 0;
+        position.clear_position_fields = 0;
     }
 
     fun calculate_funding_pnl(is_long: bool,notional: u256,pos_long_idx: u128,pos_short_idx: u128,asset_long_idx: u128,asset_short_idx: u128): (u256, bool) {
@@ -1155,6 +1168,7 @@ if (new_reserved_target > position.reserved_amount) {
                 reserve_token: utf8(b""),
                 reserved_amount: 0,
                 leverage_borrowed_amount: 0,
+                borrow_index_snapshot: 0,
             });
         };
         map::borrow_mut(user_map, &name)

@@ -107,6 +107,8 @@ module dev::QiaraLiquidityV125 {
         raw_storage: Object<FungibleStore>,
         incentive: Incentive,
         w_tracker: WithdrawTracker,
+        perp_borrow_index: u128,
+        perp_index_last_update: u64,
         last_update: u64,
     }
 
@@ -920,6 +922,28 @@ Margin::p_remove_perp_debt(
         provider_vault.w_tracker.amount = provider_vault.w_tracker.amount + amount;
     }
 
+    fun sync_perp_index(token: String, vault: &mut Vault): u256 {
+        let now = timestamp::now_seconds();
+        let dt = if (now > vault.perp_index_last_update) {
+            ((now - vault.perp_index_last_update) as u256)
+        } else {
+            0
+        };
+        if (dt > 0) {
+            let data = get_vault_data(token, vault);
+            let delta = (SCALE_1E18 * data.final_borrow_rate * dt) / (RATE_SCALE_1E8 * 31_536_000);
+            vault.perp_borrow_index = vault.perp_borrow_index + (delta as u128);
+            vault.perp_index_last_update = now;
+        };
+        (vault.perp_borrow_index as u256)
+    }
+
+    public fun accrue_perp_borrow_index(token: String, chain: String, provider: String): u256 acquires GlobalVault {
+        let vaults = borrow_global_mut<GlobalVault>(@dev);
+        let vault = find_vault(vaults, copy token, chain, provider);
+        sync_perp_index(token, vault)
+    }
+
 // =========================================================================
 // PERP PnL SETTLEMENT (Share-Ratio Dilution & Appreciation, No Raw Withdrawals)
 // =========================================================================
@@ -1058,6 +1082,22 @@ Margin::p_remove_perp_debt(
     }
 
 // === PUBLIC VIEWS === //
+   
+    #[view]
+    public fun get_perp_borrow_index(token: String, chain: String, provider: String): u256 acquires GlobalVault {
+        let vault = find_vault_ro(borrow_global<GlobalVault>(@dev), &token, &chain, &provider);
+        let now = timestamp::now_seconds();
+        let dt = if (now > vault.perp_index_last_update) {
+            ((now - vault.perp_index_last_update) as u256)
+        } else {
+            0
+        };
+        let idx = (vault.perp_borrow_index as u256);
+        if (dt == 0) { return idx };
+        let data = get_vault_data(token, vault);
+        idx + (SCALE_1E18 * data.final_borrow_rate * dt) / (RATE_SCALE_1E8 * 31_536_000)
+    }
+   
     #[view]
     public fun return_raw_data_vault(token: String, chain: String, provider: String): (u256, u256, u256, u256) acquires GlobalVault {
         let vault = find_vault_ro(borrow_global<GlobalVault>(@dev), &token, &chain, &provider);
@@ -1569,6 +1609,8 @@ Margin::p_remove_perp_debt(
                 w_tracker: WithdrawTracker { day: ((timestamp::now_seconds() / 86400) as u16), amount: 0, limit: 0 },
                 storage: vault_store,
                 raw_storage: raw_vault_store,
+                perp_borrow_index: (SCALE_1E18 as u128),
+                perp_index_last_update: timestamp::now_seconds(),
                 incentive: Incentive {
                     deployer: @0x0,
                     total_amount: 0,

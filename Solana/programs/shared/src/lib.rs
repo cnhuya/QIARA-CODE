@@ -81,7 +81,6 @@ pub mod shared {
         ctx: Context<StatelessEvent>,
         name: String,
     ) -> Result<()> {
-        safety_check(&name, &sub_owner)?;
 
         let sender = ctx.accounts.sender.key();
         let data = vec![
