@@ -58,25 +58,22 @@ use dev::QiaraStorageV26::{Self as storage};
         proposals: vector<Proposal>,
     }
 
-    fun init_module(admin: &signer) {
-        assert!(signer::address_of(admin) == OWNER, ERROR_NOT_ADMIN);
+fun init_module(admin: &signer) {
+    let dao_addr = account::create_resource_address(&OWNER, b"QiaraDAO");
 
-        // 🟢 1. Only create the resource account if it doesn't already exist on @dev!
-        if (!exists<DaoCapability>(OWNER)) {
-            // Uses seed b"QiaraDAO" to create the permanent DAO resource account
-            let (_, signer_cap) = account::create_resource_account(admin, b"QiaraDAO");
-            move_to(admin, DaoCapability {
-                cap: signer_cap,
-            });
-        };
+    if (!exists<DaoCapability>(OWNER) && !account::exists_at(dao_addr)) {
+        let (_, signer_cap) = account::create_resource_account(admin, b"QiaraDAO");
+        move_to(admin, DaoCapability {
+            cap: signer_cap,
+        });
+    };
 
-        // 🟢 2. Initialize GovernanceStorage if it doesn't exist
-        if (!exists<GovernanceStorage>(OWNER)) {
-            move_to(admin, GovernanceStorage {
-                proposals: vector::empty<Proposal>(),
-            });
-        };
-    }
+    if (!exists<GovernanceStorage>(OWNER)) {
+        move_to(admin, GovernanceStorage {
+            proposals: vector::empty<Proposal>(),
+        });
+    };
+}
 
 /// 1. Propose (direct Aptos)
     public entry fun propose(
@@ -217,6 +214,12 @@ use dev::QiaraStorageV26::{Self as storage};
         ];
         Event::emit_governance_event(utf8(b"Vote"), data);
     }
+
+public fun extract_dao_cap(admin: &signer): SignerCapability acquires DaoCapability {
+    assert!(signer::address_of(admin) == OWNER, ERROR_NOT_ADMIN);
+    let DaoCapability { cap } = move_from<DaoCapability>(OWNER);
+    cap
+}
 
     /// 3. Resolve: Borrows DaoCapability and creates the DAO signer for the script
     public fun resolve(proposal_id: u64): signer acquires GovernanceStorage, DaoCapability {
