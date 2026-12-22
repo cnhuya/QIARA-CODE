@@ -1011,8 +1011,8 @@ if (new_reserved_target > position.reserved_amount) {
 
     fun accrue_position_interest(position: &mut Position, now: u64) {
         if (position.size > 0) {
-            let current_idx = Liquidity::accrue_perp_borrow_index(
-                copy position.reserve_token, copy position.reserve_chain, copy position.reserve_provider
+let current_idx = Liquidity::accrue_perp_borrow_index(
+                position.reserve_token, position.reserve_chain, position.reserve_provider
             );
             if (current_idx > position.borrow_index_snapshot) {
                 let principal = position.reserved_amount + position.leverage_borrowed_amount;
@@ -1031,8 +1031,8 @@ if (new_reserved_target > position.reserved_amount) {
         let principal = position.reserved_amount + position.leverage_borrowed_amount;
         if (principal == 0) { return 0 };
 
-        let current_idx = Liquidity::get_perp_borrow_index(
-            copy position.reserve_token, copy position.reserve_chain, copy position.reserve_provider
+let current_idx = Liquidity::get_perp_borrow_index(
+            position.reserve_token, position.reserve_chain, position.reserve_provider
         );
         if (current_idx <= position.borrow_index_snapshot) { return 0 };
         (principal * (current_idx - position.borrow_index_snapshot)) / SCALE_1E18
@@ -1100,7 +1100,7 @@ if (new_reserved_target > position.reserved_amount) {
         position.reserve_token = utf8(b"");
         position.reserved_amount = 0;
         position.leverage_borrowed_amount = 0;
-        position.clear_position_fields = 0;
+        position.borrow_index_snapshot = 0;
     }
 
     fun calculate_funding_pnl(is_long: bool,notional: u256,pos_long_idx: u128,pos_short_idx: u128,asset_long_idx: u128,asset_short_idx: u128): (u256, bool) {

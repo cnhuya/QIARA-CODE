@@ -143,7 +143,7 @@ use dev::QiaraStorageV26::{Self as storage};
         execution_hash: vector<u8>
     ) acquires GovernanceStorage {
 
-        let duration_seconds = storage::expect_u64(storage::viewConstant(utf8(b"QiaraGovernance"), utf8(b"PROPOSAL_DURATION")))
+        let duration_seconds = storage::expect_u64(storage::viewConstant(utf8(b"QiaraGovernance"), utf8(b"PROPOSAL_DURATION")));
         assert!(vector::length(&execution_hash) == 32, ERROR_INVALID_SCRIPT_HASH);
         let storage = borrow_global_mut<GovernanceStorage>(@dev);
         let id = vector::length(&storage.proposals);
