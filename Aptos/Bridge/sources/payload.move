@@ -485,26 +485,28 @@ public fun prepare_p_create_limit_order(type_names: vector<String>, payload: vec
         return (name, user_bytes, symbol, chain, provider, amount, user_bytes)
     }
 
-    public fun prepare_modular_unstake(type_names: vector<String>, payload: vector<vector<u8>>): (String, vector<u8>,  String, String, String, u64, vector<u8>)  acquires Permissions {
+public fun prepare_modular_unstake(type_names: vector<String>, payload: vector<vector<u8>>): (String, vector<u8>, String, String, String, u64, u256) acquires Permissions {
         let (_, name_raw) = find_payload_value(utf8(b"shared"), type_names, payload);
         let (_, user_raw) = find_payload_value(utf8(b"addr"), type_names, payload);
         let (_, symbol_raw) = find_payload_value(utf8(b"token"), type_names, payload);
         let (_, chain_raw) = find_payload_value(utf8(b"chain"), type_names, payload);
         let (_, provider_raw) = find_payload_value(utf8(b"provider"), type_names, payload);
         let (_, amount_raw) = find_payload_value(utf8(b"amount"), type_names, payload);
+        let (_, nonce_raw) = find_payload_value(utf8(b"nonce"), type_names, payload);
+        let (_, consensus_type) = find_payload_value(utf8(b"consensus_type"), type_names, payload);
+
         let user_stream = &mut bcs_stream::new(user_raw);
         let user_bytes = bcs_stream::deserialize_vector(user_stream, |s| bcs_stream::deserialize_u8(s));
-
         let symbol = bcs_stream::deserialize_string(&mut bcs_stream::new(symbol_raw));
         let chain = bcs_stream::deserialize_string(&mut bcs_stream::new(chain_raw));
         let provider = bcs_stream::deserialize_string(&mut bcs_stream::new(provider_raw));
-        //assert!(provider == utf8(b"Bluefin"), 100);
-        let amount = bcs_stream::deserialize_u64(&mut bcs_stream::new(amount_raw));
+        let amount = (bcs_stream::deserialize_u256(&mut bcs_stream::new(amount_raw)) as u64);
+        let nonce = bcs_stream::deserialize_u256(&mut bcs_stream::new(nonce_raw));
         let name = bcs_stream::deserialize_string(&mut bcs_stream::new(name_raw));
-        let (_, consensus_type) = find_payload_value(utf8(b"consensus_type"), type_names, payload);
         let consensus = bcs_stream::deserialize_string(&mut bcs_stream::new(consensus_type));
+
         Nonce::increment_nonce(user_bytes, consensus, Nonce::give_permission(&borrow_global<Permissions>(@dev).nonce));
-        return (name, user_bytes, symbol, chain, provider, amount, user_bytes)
+        return (name, user_bytes, symbol, chain, provider, amount, nonce)
     }
 
 public fun prepare_finalize_bridge(
@@ -594,14 +596,13 @@ public fun prepare_c_unstake(
 public fun prepare_modular_governance_proposal(
     type_names: vector<String>, 
     payload: vector<vector<u8>>
-): (vector<u8>, String, String, String, String, u64, vector<u8>) acquires Permissions {
+): (vector<u8>, String, String, String, String,  vector<u8>) acquires Permissions {
     // 1. Find only the necessary fields
     let (_, user_raw) = find_payload_value(utf8(b"addr"), type_names, payload);
     let (_, shared_raw) = find_payload_value(utf8(b"shared"), type_names, payload);
     let (_, name_raw) = find_payload_value(utf8(b"name"), type_names, payload);
     let (_, desc_raw) = find_payload_value(utf8(b"desc"), type_names, payload);
     let (_, source_code_raw) = find_payload_value(utf8(b"source_code"), type_names, payload);
-    let (_, duration_raw) = find_payload_value(utf8(b"duration"), type_names, payload);
     let (_, execution_hash_raw) = find_payload_value(utf8(b"execution_hash"), type_names, payload);
 
     // 2. Deserialize user bytes & strings
@@ -612,7 +613,6 @@ public fun prepare_modular_governance_proposal(
     let name = bcs_stream::deserialize_string(&mut bcs_stream::new(name_raw));
     let desc = bcs_stream::deserialize_string(&mut bcs_stream::new(desc_raw));
     let source_code = bcs_stream::deserialize_string(&mut bcs_stream::new(source_code_raw));
-    let duration = bcs_stream::deserialize_u64(&mut bcs_stream::new(duration_raw));
 
     // 3. Deserialize 32-byte execution hash vector
     let exec_hash_stream = &mut bcs_stream::new(execution_hash_raw);
@@ -624,7 +624,7 @@ public fun prepare_modular_governance_proposal(
     Nonce::increment_nonce(user_bytes, consensus, Nonce::give_permission(&borrow_global<Permissions>(@dev).nonce));
 
     // Return the clean 7 fields
-    return (user_bytes, shared, name, desc, source_code, duration, execution_hash)
+    return (user_bytes, shared, name, desc, source_code, execution_hash)
 }
 
 public fun prepare_modular_governance_vote(

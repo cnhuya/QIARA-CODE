@@ -1,7 +1,7 @@
 use anchor_lang::prelude::*;
 use events; // Shared dynamic events library
 
-declare_id!("2rZG6L4StdcgD9a97NgEp1ST5xnQiKjQHscSAXcAw9pF");
+declare_id!("3WkDw8oqazQdzYMnBVMgSpzkrHVqe3BLAdJ55TG6rHbC");
 
 #[program]
 pub mod governance_interface {

@@ -5,13 +5,12 @@ module dev::QiaraBridgeV115 {
     use std::table::{Self as table, Table};
     use std::timestamp;
     use std::bcs;
+    use std::option;
     use aptos_std::bcs_stream;
-    use aptos_std::ed25519 as Crypto;
     use aptos_std::simple_map::{Self as map, SimpleMap as Map};
-
-use aptos_std::secp256k1;
-use aptos_std::aptos_hash::keccak256;
-use std::option;
+    use aptos_std::secp256k1;
+    use aptos_std::aptos_hash::keccak256;
+    use aptos_framework::randomness;
 
     use event::QiaraEventV1 as Event;
     use dev::QiaraStorageV26 as storage;
@@ -20,12 +19,13 @@ use std::option;
     use dev::QiaraTokensQiaraV101::{Self as TokensQiara, Access as TokensQiaraAccess};
     use dev::QiaraTokensOmnichainV101::{Self as TokensOmnichain, Access as TokensOmnichainAccess};
     use dev::QiaraVaultsV125::{Self as Market, Access as MarketAccess};
-    use dev::QiaraGovernanceV46::{Self as Governance};
+    use dev::QiaraGovernanceV46::{Self as Governance, Access as GovernanceAcess};
     use dev::QiaraPayloadV115 as Payload;
     use dev::QiaraValidatorsV115::{Self as Validators, Access as ValidatorsAccess};
     use dev::QiaraPerpsOrdersV93::{Self as PerpOrders, Access as PerpOrdersAccess};
     use dev::QiaraPerpsV93::{Self as Perps, Access as PerpAccess};
     use dev::QiaraRanksV101::{Self as Ranks};
+
     const STORAGE: address = @dev;
 
     // === ERRORS === //
@@ -49,28 +49,25 @@ use std::option;
         Access {}
     }
 
-    public fun give_permission(_access: &Access): Permission {
-        Permission {}
-    }
+    public fun give_permission(_access: &Access): Permission { Permission {} }
 
     struct Permissions has key, store, drop {
         market: MarketAccess,
         tokens_core: TokensCoreAccess,
-        qiara:  TokensQiaraAccess,
+        qiara: TokensQiaraAccess,
         tokens_omnichain: TokensOmnichainAccess,
         validators: ValidatorsAccess,
         perps: PerpAccess,
         perps_orders: PerpOrdersAccess,
         shared: SharedAccess,
+        governance: GovernanceAcess,
     }
 
-    // === VOTE STRUCTS === //
     struct Vote has key, copy, store, drop {
         weight: u128,
         signature: vector<u8>,
     }
 
-    // === UNIFIED EVENT STATE STRUCTS === //
     struct MainVotes has key, copy, store, drop {
         votes: Map<String, Vote>,
         data_types: vector<String>,
@@ -81,51 +78,71 @@ use std::option;
         is_validated: bool,
     }
 
-    // Single storage resource replaces dual Pending/Validated tables
     struct EventsStore has key {
         main: Table<vector<u8>, MainVotes>,
     }
 
-    // === INIT === //
+    /// Upgrade-safe store mapping source_nullifier -> VRF payout_seed.
+    struct PayoutSeeds has key {
+        seeds: Table<vector<u8>, vector<u8>>,
+    }
+
     fun init_module(admin: &signer) {
         if (!exists<Permissions>(@dev)) {
-            move_to(admin, Permissions {qiara: TokensQiara::give_access(admin),shared: Shared::give_access(admin),perps: Perps::give_access(admin),perps_orders: PerpOrders::give_access(admin),market: Market::give_access(admin),tokens_core: TokensCore::give_access(admin),tokens_omnichain: TokensOmnichain::give_access(admin),validators: Validators::give_access(admin)});
+            move_to(admin, Permissions {
+                governance: Governance::give_access(admin),
+                qiara: TokensQiara::give_access(admin),
+                shared: Shared::give_access(admin),
+                perps: Perps::give_access(admin),
+                perps_orders: PerpOrders::give_access(admin),
+                market: Market::give_access(admin),
+                tokens_core: TokensCore::give_access(admin),
+                tokens_omnichain: TokensOmnichain::give_access(admin),
+                validators: Validators::give_access(admin),
+            });
         };
         if (!exists<EventsStore>(@dev)) {
-            move_to(admin, EventsStore {main: table::new()});
+            move_to(admin, EventsStore { main: table::new() });
+        };
+        if (!exists<PayoutSeeds>(@dev)) {
+            move_to(admin, PayoutSeeds { seeds: table::new() });
         };
     }
 
-    // === ENTRY FUNCTIONS === //
-
-    fun tttta(error: u64){
-        abort error
+    /// One-time helper for upgrading existing deployments.
+    public entry fun init_payout_seeds(admin: &signer) {
+        assert!(signer::address_of(admin) == @dev, ERROR_NOT_ADMIN);
+        if (!exists<PayoutSeeds>(@dev)) {
+            move_to(admin, PayoutSeeds { seeds: table::new() });
+        };
     }
 
-  public entry fun register_event(
-        signer: &signer,
+    // === HELPERS === //
+    fun is_payout_event(event_type: &String): bool {
+        *event_type == utf8(b"Bridge Unstake")
+            || *event_type == utf8(b"Modular Withdraw")
+            || *event_type == utf8(b"Bridge Borrow")
+    }
+
+    fun pool_size(): u64 {
+        storage::expect_u64(storage::viewConstant(utf8(b"QiaraBridge"), utf8(b"COMMITTEE_POOL_SIZE")))
+    }
+
+    fun min_unique_validators(): u64 {
+        (storage::expect_u8(storage::viewConstant(utf8(b"QiaraBridge"), utf8(b"MINIMUM_UNIQUE_VALIDATORS"))) as u64)
+    }
+
+    fun verify_validator_sig(
         validator: String,
-        type_names: vector<String>,
-        payload: vector<vector<u8>>,
         nullifier: vector<u8>,
         raw_payload: vector<u8>,
         signature: vector<u8>,
-    ) acquires EventsStore, Permissions {
-        // 1. Verify that nullifier is cryptographically bound to raw_payload
-        let computed_nullifier = keccak256(raw_payload);
-        assert!(nullifier == computed_nullifier, ERROR_HASH_MISMATCH);
-        // 2. Validate consensus type
-        let (_, type_raw) = Payload::find_payload_value(utf8(b"consensus_type"), type_names, payload);
-        let consensus_type = bcs_stream::deserialize_string(&mut bcs_stream::new(type_raw));
-        if (consensus_type == utf8(b"none")) return;
-
-        // 3. Validate validator permissions and active status
-        // 3. Validate validator permissions and active status
-        let (registered_evm_addr, isActive, vote_weight, _) = Validators::return_validator_raw(validator);
-        assert!(isActive, ERROR_VALIDATOR_NOT_ACTIVE);
-
-        // 4. Verify Secp256k1 Signature over nullifier
+    ): u128 {
+        assert!(nullifier == keccak256(raw_payload), ERROR_HASH_MISMATCH);
+        let (registered_evm_addr, is_active, vote_weight, _) = Validators::return_validator_raw(validator);
+        assert!(is_active, ERROR_VALIDATOR_NOT_ACTIVE);
         assert!(vector::length(&signature) == 65, ERROR_INVALID_SIGNATURE);
+
         let eth_prefix = b"\x19Ethereum Signed Message:\n32";
         vector::append(&mut eth_prefix, nullifier);
         let eth_signed_hash = keccak256(eth_prefix);
@@ -136,17 +153,13 @@ use std::option;
             vector::push_back(&mut sig_64, *vector::borrow(&signature, i));
             i = i + 1;
         };
-
         let v = *vector::borrow(&signature, 64);
         let recovery_id = if (v >= 27) { v - 27 } else { v };
 
-        let ecdsa_sig = secp256k1::ecdsa_signature_from_bytes(sig_64);
-        let recovered_key = secp256k1::ecdsa_recover(eth_signed_hash, recovery_id, &ecdsa_sig);
+        let recovered_key = secp256k1::ecdsa_recover(eth_signed_hash, recovery_id, &secp256k1::ecdsa_signature_from_bytes(sig_64));
         assert!(option::is_some(&recovered_key), 101);
 
-        // Derive 20-byte EVM address from the 64-byte secp256k1 pubkey and verify it matches!
-        let pubkey_64 = secp256k1::ecdsa_raw_public_key_to_bytes(option::borrow(&recovered_key));
-        let h = keccak256(pubkey_64);
+        let h = keccak256(secp256k1::ecdsa_raw_public_key_to_bytes(option::borrow(&recovered_key)));
         let recovered_evm_addr = vector::empty<u8>();
         let j = 12;
         while (j < 32) {
@@ -154,13 +167,115 @@ use std::option;
             j = j + 1;
         };
         assert!(recovered_evm_addr == registered_evm_addr, ERROR_INVALID_SIGNATURE);
+        (vote_weight as u128)
+    }
 
-        // 5. Extract event type
+    fun collect_sigs(votes: &MainVotes): vector<vector<u8>> {
+        let collected = vector::empty<vector<u8>>();
+        let keys = map::keys(&votes.votes);
+        let i = 0;
+        while (i < vector::length(&keys)) {
+            vector::push_back(&mut collected, map::borrow(&votes.votes, vector::borrow(&keys, i)).signature);
+            i = i + 1;
+        };
+        collected
+    }
+
+    // === ENTRY FUNCTIONS === //
+
+    /// Step 2 (payout attestation) — verifies committee using the VRF seed stored under source_nullifier.
+    public entry fun register_payout(
+        _signer: &signer,
+        validator: String,
+        event_type: String,
+        chain: String,
+        source_nullifier: vector<u8>,
+        nullifier: vector<u8>,
+        raw_payload: vector<u8>,
+        signature: vector<u8>,
+    ) acquires EventsStore, Permissions, PayoutSeeds {
+        let vote_weight = verify_validator_sig(validator, nullifier, raw_payload, signature);
+        assert!(vote_weight > 0, ERROR_INVALID_VOTING_POWER);
+
+        let seed = if (exists<PayoutSeeds>(STORAGE) && table::contains(&borrow_global<PayoutSeeds>(STORAGE).seeds, source_nullifier)) {
+            *table::borrow(&borrow_global<PayoutSeeds>(STORAGE).seeds, source_nullifier)
+        } else {
+            Validators::get_epoch_seed()
+        };
+
+        let store = borrow_global_mut<EventsStore>(STORAGE);
+        let first_seen = if (table::contains(&store.main, nullifier)) {
+            table::borrow(&store.main, nullifier).time
+        } else { 0 };
+        Validators::assert_committee_with_seed_or_fallback(validator, &seed, &nullifier, pool_size(), first_seen);
+
+        let vote = Vote { signature, weight: 1 };
+        let cap = borrow_global<Permissions>(STORAGE);
+        if (table::contains(&store.main, nullifier)) {
+            let votes = table::borrow_mut(&mut store.main, nullifier);
+            assert!(!votes.is_validated, ERROR_DUPLICATE_EVENT);
+            if (!map::contains_key(&votes.votes, &validator)) {
+                map::add(&mut votes.votes, validator, vote);
+                votes.total_weight = votes.total_weight + 1;
+                Validators::acrue_vote(validator, 1);
+                Validators::mark_active(validator, &Validators::give_permission(&cap.validators));
+            };
+        } else {
+            let vote_map = map::new();
+            map::add(&mut vote_map, validator, vote);
+            table::add(&mut store.main, nullifier, MainVotes {
+                votes: vote_map,
+                data_types: vector::empty(),
+                data: vector::empty(),
+                raw_payload,
+                total_weight: 1,
+                time: timestamp::now_seconds(),
+                is_validated: false,
+            });
+            Validators::acrue_vote(validator, 1);
+            Validators::mark_active(validator, &Validators::give_permission(&cap.validators));
+        };
+
+        let min_unique = min_unique_validators();
+        let votes = table::borrow_mut(&mut store.main, nullifier);
+        if (!votes.is_validated && (vector::length(&map::keys(&votes.votes)) as u64) >= min_unique) {
+            votes.is_validated = true;
+            Event::emit_validation_event(utf8(b"Validated Event"), vector[
+                Event::create_data_struct(utf8(b"validator"), utf8(b"string"), bcs::to_bytes(&validator)),
+                Event::create_data_struct(utf8(b"event_type"), utf8(b"string"), bcs::to_bytes(&event_type)),
+                Event::create_data_struct(utf8(b"consensus_type"), utf8(b"string"), bcs::to_bytes(&utf8(b"crosschain"))),
+                Event::create_data_struct(utf8(b"identifier"), utf8(b"vector<u8>"), nullifier),
+                Event::create_data_struct(utf8(b"total_weight"), utf8(b"u128"), bcs::to_bytes(&(min_unique as u128))),
+                Event::create_data_struct(utf8(b"raw_payload"), utf8(b"vector<u8>"), raw_payload),
+                Event::create_data_struct(utf8(b"signatures"), utf8(b"vector<vector<u8>>"), bcs::to_bytes(&collect_sigs(votes))),
+                Event::create_data_struct(utf8(b"chain"), utf8(b"string"), bcs::to_bytes(&chain)),
+            ]);
+        };
+    }
+
+    /// Step 1 (request + settlement). Uses #[randomness] so payout committees are true Aptos VRF.
+    #[randomness]
+    entry fun register_event(
+        signer: &signer,
+        validator: String,
+        type_names: vector<String>,
+        payload: vector<vector<u8>>,
+        nullifier: vector<u8>,
+        raw_payload: vector<u8>,
+        signature: vector<u8>,
+    ) acquires EventsStore, Permissions, PayoutSeeds {
+        let (_, type_raw) = Payload::find_payload_value(utf8(b"consensus_type"), type_names, payload);
+        let consensus_type = bcs_stream::deserialize_string(&mut bcs_stream::new(type_raw));
+        if (consensus_type == utf8(b"none")) return;
+
+        let vote_weight = verify_validator_sig(validator, nullifier, raw_payload, signature);
+        assert!(vote_weight > 0, ERROR_INVALID_VOTING_POWER);
+
         let (_, event_type_raw) = Payload::find_payload_value(utf8(b"event_type"), type_names, payload);
         let event_type = bcs_stream::deserialize_string(&mut bcs_stream::new(event_type_raw));
 
+        let payout_seed = if (is_payout_event(&event_type)) randomness::bytes(32) else vector::empty<u8>();
         let store = borrow_global_mut<EventsStore>(STORAGE);
-        //tttta(1);
         handle_main_event(
             signer,
             validator,
@@ -172,16 +287,14 @@ use std::option;
             signature,
             event_type,
             consensus_type,
-            (vote_weight as u128)
+            payout_seed,
         );
     }
-
-    // === INTERNAL HANDLER === //
 
     fun handle_main_event(
         signer: &signer,
         validator: String,
-        table: &mut Table<vector<u8>, MainVotes>,
+        tbl: &mut Table<vector<u8>, MainVotes>,
         nullifier: vector<u8>,
         raw_payload: vector<u8>,
         type_names: vector<String>,
@@ -189,64 +302,65 @@ use std::option;
         signature: vector<u8>,
         event_type: String,
         consensus_type: String,
-        vote_weight: u128
-    ) acquires Permissions {
-        assert!(vote_weight > 0, ERROR_INVALID_VOTING_POWER);
-        let vote = Vote { signature, weight: vote_weight };
+        payout_seed: vector<u8>,
+    ) acquires Permissions, PayoutSeeds {
+        let first_seen = if (table::contains(tbl, nullifier)) {
+            table::borrow(tbl, nullifier).time
+        } else { 0 };
+        Validators::assert_committee_or_fallback(validator, &nullifier, pool_size(), first_seen);
 
-        if (table::contains(table, nullifier)) {
-            let votes = table::borrow_mut(table, nullifier);
+        let vote = Vote { signature, weight: 1 };
+        let cap = borrow_global<Permissions>(STORAGE);
+
+        if (table::contains(tbl, nullifier)) {
+            let votes = table::borrow_mut(tbl, nullifier);
             assert!(!votes.is_validated, ERROR_DUPLICATE_EVENT);
-
             if (!map::contains_key(&votes.votes, &validator)) {
                 map::add(&mut votes.votes, validator, vote);
-                votes.total_weight = votes.total_weight + vote_weight;
-                Validators::acrue_vote(validator, (vote_weight as u256));
+                votes.total_weight = votes.total_weight + 1;
+                Validators::acrue_vote(validator, 1);
+                Validators::mark_active(validator, &Validators::give_permission(&cap.validators));
 
                 Event::emit_consensus_vote_event(vector[
                     Event::create_data_struct(utf8(b"validator"), utf8(b"string"), bcs::to_bytes(&validator)),
                     Event::create_data_struct(utf8(b"consensus_type"), utf8(b"string"), bcs::to_bytes(&consensus_type)),
                     Event::create_data_struct(utf8(b"event_type"), utf8(b"string"), bcs::to_bytes(&event_type)),
-                    Event::create_data_struct(utf8(b"vote_weight"), utf8(b"u128"), bcs::to_bytes(&vote_weight)),
+                    Event::create_data_struct(utf8(b"vote_weight"), utf8(b"u128"), bcs::to_bytes(&1u128)),
                     Event::create_data_struct(utf8(b"identifier"), utf8(b"vector<u8>"), nullifier),
                 ]);
             };
         } else {
             let vote_map = map::new();
             map::add(&mut vote_map, validator, vote);
-            table::add(table, nullifier, MainVotes {
+            table::add(tbl, nullifier, MainVotes {
                 votes: vote_map,
                 data_types: type_names,
                 data: payload,
                 raw_payload,
-                total_weight: vote_weight,
+                total_weight: 1,
                 time: timestamp::now_seconds(),
                 is_validated: false,
             });
+            Validators::acrue_vote(validator, 1);
+            Validators::mark_active(validator, &Validators::give_permission(&cap.validators));
 
             Event::emit_consensus_register_event(vector[
                 Event::create_data_struct(utf8(b"validator"), utf8(b"string"), bcs::to_bytes(&validator)),
                 Event::create_data_struct(utf8(b"consensus_type"), utf8(b"string"), bcs::to_bytes(&consensus_type)),
                 Event::create_data_struct(utf8(b"event_type"), utf8(b"string"), bcs::to_bytes(&event_type)),
-                Event::create_data_struct(utf8(b"vote_weight"), utf8(b"u128"), bcs::to_bytes(&vote_weight)),
+                Event::create_data_struct(utf8(b"vote_weight"), utf8(b"u128"), bcs::to_bytes(&1u128)),
                 Event::create_data_struct(utf8(b"identifier"), utf8(b"vector<u8>"), nullifier),
                 Event::create_data_struct(utf8(b"type_names"), utf8(b"vector<String>"), bcs::to_bytes(&type_names)),
                 Event::create_data_struct(utf8(b"payload"), utf8(b"vector<vector<u8>>"), bcs::to_bytes(&payload)),
                 Event::create_data_struct(utf8(b"raw_payload"), utf8(b"vector<u8>"), raw_payload),
             ]);
         };
-        //tttta(1);
-        let quorum = (storage::expect_u64(storage::viewConstant(utf8(b"QiaraBridge"), utf8(b"MINIMUM_REQUIRED_VOTED_WEIGHT"))) as u128);
-        let min_unique = (storage::expect_u8(storage::viewConstant(utf8(b"QiaraBridge"), utf8(b"MINIMUM_UNIQUE_VALIDATORS"))) as u64);
-        //tttta(2);
-        let votes = table::borrow_mut(table, nullifier);
-        if (!votes.is_validated && votes.total_weight >= quorum && (vector::length(&map::keys(&votes.votes)) as u64) >= min_unique) {
-            votes.is_validated = true;
-            let cap = borrow_global<Permissions>(@dev);
 
-            // =================================================================
-            // FULL DISPATCH BLOCK FOR ALL SUPPORTED INTERNAL SETTLEMENT FUNCTIONS
-            // =================================================================
+        let min_unique = min_unique_validators();
+        let votes = table::borrow_mut(tbl, nullifier);
+        if (!votes.is_validated && (vector::length(&map::keys(&votes.votes)) as u64) >= min_unique) {
+            votes.is_validated = true;
+
             if (event_type == utf8(b"Bridge Deposit")) {
                 let (name, _, shared, symbol, chain, provider, amount, rate, rewards, _) = Payload::prepare_bridge_deposit(type_names, payload);
                 Validators::acrue_modularity_fee(shared, name);
@@ -258,23 +372,17 @@ use std::option;
                 TokensCore::c_bridge_to_supra(signer, shared, name, symbol, chain, provider, amount, 0, TokensCore::give_permission(&cap.tokens_core));
                 Market::c_bridge_stake(signer, shared, name, symbol, chain, provider, amount, epoch, Market::give_permission(&cap.market));
             } else if (event_type == utf8(b"Bridge Unstake")) {
-                let (shared, user, symbol, chain, provider, amount, _) = Payload::prepare_modular_unstake(type_names, payload);
+                let (shared, user, symbol, chain, provider, amount, nonce) = Payload::prepare_modular_unstake(type_names, payload);
                 Validators::acrue_modularity_fee(shared, user);
-                Market::c_bridge_unstake(signer, shared, user, symbol, chain, provider, amount, Market::give_permission(&cap.market));
+                Market::c_bridge_unstake(signer, shared, user, symbol, chain, provider, amount, (nonce as u64), Market::give_permission(&cap.market));
             } else if (event_type == utf8(b"Bridge Borrow")) {
                 let (name, _, shared, symbol, chain, provider, amount, _) = Payload::prepare_bridge_borrow(type_names, payload);
                 Validators::acrue_modularity_fee(shared, name);
                 Market::c_bridge_borrow(signer, shared, name, symbol, chain, provider, amount, Market::give_permission(&cap.market));
             } else if (event_type == utf8(b"Variable Change")) {
-
             } else if (event_type == utf8(b"Tokens For Providers") || event_type == utf8(b"Tokens")) {
-
             } else if (event_type == utf8(b"Validator Change")) {
-
-
             } else if (event_type == utf8(b"Modular Qiara Bridge")) {
-                //let (recepient, user, chain, amount, _) = Payload::prepare_request_qiara_bridge(type_names, payload);
-                //TokensQiara::p_request_qiara_bridge(signer, user, chain, amount, recepient, TokensQiara::give_permission(&cap.qiara));
             } else if (event_type == utf8(b"Modular Withdraw")) {
                 let (shared, user, symbol, chain, provider, amount, _) = Payload::prepare_modular_withdraw(type_names, payload);
                 Validators::acrue_modularity_fee(shared, user);
@@ -299,10 +407,6 @@ use std::option;
                 let (name, user) = Payload::prepare_p_claim_free_xp(type_names, payload);
                 Validators::acrue_modularity_fee(name, user);
                 Ranks::claim_free_xp(name, user);
-            //} else if (event_type == utf8(b"Modular Interest Accrue")) {
-            //    let (name, user, asset) = Payload::prepare_p_accrue_interest(type_names, payload);
-            //    Validators::acrue_modularity_fee(user, name);
-            //    Perps::p_accrue_interest(signer, name, user, asset, Perps::give_permission(&cap.perps));
             } else if (event_type == utf8(b"Modular Trade")) {
                 let (name, user, asset, size, leverage, is_long, reserve_chain, reserve_provider, reserve_token) = Payload::prepare_p_trade(type_names, payload);
                 Validators::acrue_modularity_fee(user, name);
@@ -328,61 +432,48 @@ use std::option;
                 Validators::acrue_modularity_fee(user, name);
                 PerpOrders::p_remove_twap_order(signer, user, name, id, PerpOrders::give_permission(&cap.perps_orders));
             } else if (event_type == utf8(b"Modular Governance Proposal")) {
-                let (user, shared, name, desc, source_code, duration, execution_hash) = Payload::prepare_modular_governance_proposal(type_names, payload);
+                let (user, shared, name, desc, source_code, execution_hash) = Payload::prepare_modular_governance_proposal(type_names, payload);
                 Validators::acrue_modularity_fee(shared, user);
-
-                Governance::p_propose(
-                    signer, user, shared, name, desc, source_code, duration, execution_hash,
-                    Governance::give_permission(&borrow_global<Permissions>(@dev).governance)
-                );
-
+                Governance::p_propose(signer, user, shared, name, desc, source_code, execution_hash, Governance::give_permission(&cap.governance));
             } else if (event_type == utf8(b"Modular Governance Vote")) {
                 let (user, shared, proposal_id, is_yes) = Payload::prepare_modular_governance_vote(type_names, payload);
                 Validators::acrue_modularity_fee(shared, user);
-
-                Governance::p_vote(
-                    signer, user, shared, proposal_id, is_yes,
-                    Governance::give_permission(&borrow_global<Permissions>(@dev).governance)
-                );
+                Governance::p_vote(signer, user, shared, proposal_id, is_yes, Governance::give_permission(&cap.governance));
             } else {
                 abort ERROR_INVALID_MESSAGE
             };
 
-            // 6. Gather all validator signatures for external relaying
-            let collected_sigs = vector::empty<vector<u8>>();
-            let sig_keys = map::keys(&votes.votes);
-            let k_idx = 0;
-            while (k_idx < vector::length(&sig_keys)) {
-                let k = vector::borrow(&sig_keys, k_idx);
-                let v = map::borrow(&votes.votes, k);
-                vector::push_back(&mut collected_sigs, v.signature);
-                k_idx = k_idx + 1;
-            };
-
-            // fix for missing chain value, in variables change model in consensus
             let chain = if (vector::contains(&type_names, &utf8(b"chain"))) {
                 let (_, chain_raw) = Payload::find_payload_value(utf8(b"chain"), type_names, payload);
                 bcs_stream::deserialize_string(&mut bcs_stream::new(chain_raw))
             } else {
-                utf8(b"all") // or utf8(b"") depending on what your relayer expects
+                utf8(b"all")
             };
 
-            // 7. Emit Validated Event with the identical raw_payload & signatures
-            Event::emit_validation_event(utf8(b"Validated Event"), vector[
+            let payout_flow = is_payout_event(&event_type);
+            let emit_consensus_type = if (payout_flow) { utf8(b"settlement") } else { consensus_type };
+            if (payout_flow && exists<PayoutSeeds>(STORAGE)) {
+                table::upsert(&mut borrow_global_mut<PayoutSeeds>(STORAGE).seeds, nullifier, payout_seed);
+            };
+
+            let event_data = vector[
                 Event::create_data_struct(utf8(b"validator"), utf8(b"string"), bcs::to_bytes(&validator)),
                 Event::create_data_struct(utf8(b"event_type"), utf8(b"string"), bcs::to_bytes(&event_type)),
-                Event::create_data_struct(utf8(b"consensus_type"), utf8(b"string"), bcs::to_bytes(&consensus_type)),
+                Event::create_data_struct(utf8(b"consensus_type"), utf8(b"string"), bcs::to_bytes(&emit_consensus_type)),
                 Event::create_data_struct(utf8(b"identifier"), utf8(b"vector<u8>"), nullifier),
-                Event::create_data_struct(utf8(b"total_weight"), utf8(b"u128"), bcs::to_bytes(&quorum)),
+                Event::create_data_struct(utf8(b"total_weight"), utf8(b"u128"), bcs::to_bytes(&(min_unique as u128))),
                 Event::create_data_struct(utf8(b"type_names"), utf8(b"vector<String>"), bcs::to_bytes(&type_names)),
                 Event::create_data_struct(utf8(b"payload"), utf8(b"vector<vector<u8>>"), bcs::to_bytes(&payload)),
                 Event::create_data_struct(utf8(b"raw_payload"), utf8(b"vector<u8>"), raw_payload),
-                Event::create_data_struct(utf8(b"signatures"), utf8(b"vector<vector<u8>>"), bcs::to_bytes(&collected_sigs)),
+                Event::create_data_struct(utf8(b"signatures"), utf8(b"vector<vector<u8>>"), bcs::to_bytes(&collect_sigs(votes))),
                 Event::create_data_struct(utf8(b"chain"), utf8(b"string"), bcs::to_bytes(&chain)),
-            ]);
+            ];
+            if (payout_flow) {
+                vector::push_back(&mut event_data, Event::create_data_struct(utf8(b"payout_seed"), utf8(b"vector<u8>"), payout_seed));
+            };
+            Event::emit_validation_event(utf8(b"Validated Event"), event_data);
         };
     }
-    // === UNIFIED VIEW FUNCTIONS === //
 
     #[view]
     public fun get_native_event(identifier: vector<u8>): MainVotes acquires EventsStore {
@@ -391,88 +482,10 @@ use std::option;
         *table::borrow(&store.main, identifier)
     }
 
-
-        #[test(account = @0x1, owner = @0xf286f429deaf08050a5ec8fc8a031b8b36e3d4e9d2486ef374e50ef487dd5bbd, owner2 = @0x281d0fce12a353b1f6e8bb6d1ae040a6deba248484cf8e9173a5b428a6fb74e7)]
-        public entry fun test(account: signer, owner: signer, owner2: signer) acquires  Chain, Pending, Validated, Caps{
-            // Initialize the CurrentTimeMicroseconds resource
-            supra_framework::timestamp::set_time_has_started_for_testing(&account);
-            supra_framework::timestamp::update_global_time_for_test(50000);
-            let t1 =  supra_framework::timestamp::now_seconds();
-            print(&t1);
-            // Initialize the module
-            init_module(&owner);
-            // Change config
-            let addr = signer::address_of(&owner);
-            let addr2 = signer::address_of(&owner2);
-            // Register a new chain
-        // register_chain<Sui>(&owner, 1, utf8(b"Sui"), utf8(b"SUI"));
-        // register_chain<Base>(&owner, 2, utf8(b"Base"), utf8(b"BASE"));
-        // register_chain<Supra>(&owner, 3, utf8(b"Supra"), utf8(b"SUPRA"));           
-
-            // Allow a validator
-
-
-            let pubkey: vector<u8> = vector[
-                0xbe, 0x4e, 0x29, 0x0a, 0x50, 0x82, 0xe6, 0xeb,
-                0x0d, 0x01, 0x64, 0x1c, 0x4d, 0x35, 0x39, 0xf7,
-                0x42, 0x33, 0x05, 0xac, 0xd9, 0x47, 0x42, 0xa0,
-                0xe6, 0x23, 0x88, 0x2c, 0xae, 0x3d, 0x1d, 0xfd
-            ];
-
-            let pubkey2: vector<u8> = vector[
-                0xd2, 0xf4, 0x24, 0x47, 0x42, 0xc8, 0x17, 0x76,
-                0x50, 0x3b, 0x8e, 0x45, 0xc4, 0xba, 0x6f, 0x7e,
-                0x87, 0x8d, 0x96, 0xe0, 0xd9, 0x74, 0xef, 0x51,
-                0x6b, 0x99, 0x25, 0x09, 0xeb, 0x08, 0x5b, 0xcd
-            ];
-
-        let serialized_signature: vector<u8> = vector[
-            0xfc, 0x3c, 0xa9, 0x97, 0x1c, 0x22, 0x62, 0x60,
-            0x4c, 0xd4, 0xe0, 0xda, 0x9d, 0xa2, 0xa7, 0x87,
-            0x5b, 0x3a, 0x15, 0x61, 0xd6, 0x32, 0x9b, 0x68,
-            0xbf, 0xc1, 0x47, 0xb6, 0x75, 0xbc, 0xc5, 0x2d,
-            0xa6, 0xe7, 0x9b, 0x40, 0x9e, 0xa9, 0x50, 0x90,
-            0xfc, 0x36, 0x97, 0xd6, 0xdf, 0xcd, 0x22, 0x2f,
-            0x36, 0xec, 0x71, 0x9d, 0xd7, 0xdd, 0x09, 0xf8,
-            0x1f, 0x4f, 0x5e, 0xa5, 0xb1, 0x69, 0x3b, 0x02
-        ];
-
-        let serialized_payload: vector<u8> = vector[
-            0x01, 0x51, 0x5b, 0xbf, 0xb8, 0x77, 0x80, 0x44,
-            0xab, 0x8f, 0xa5, 0x39, 0x3f, 0x89, 0x84, 0x4e,
-            0x5e, 0x27, 0x45, 0x44, 0x45, 0xc7, 0xc6, 0x5a,
-            0x91, 0x5e, 0x60, 0x28, 0xdf, 0x40, 0x2d, 0x50,
-            0x82, 0x65, 0xad, 0x96, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0xcd, 0xde, 0x99, 0x47, 0x1a, 0x73,
-            0x41, 0xc7, 0x3d, 0x3c, 0x78, 0xa2, 0x12, 0x8f,
-            0x16, 0xff, 0x82, 0x74, 0x12, 0x52, 0xbb, 0xb7,
-            0x89, 0xe9, 0x36, 0x8d, 0x98, 0x37, 0x9e, 0x2b,
-            0x8c, 0xdd
-        ];
-
-
-            allow_validator<Base>(&owner, addr, pubkey);
-            allow_validator<Supra>(&owner, addr, pubkey);
-            allow_validator<Sui>(&owner, addr, pubkey);
-
-            allow_validator<Base>(&owner, addr2, pubkey2);
-            allow_validator<Supra>(&owner, addr2, pubkey2);
-            allow_validator<Sui>(&owner, addr2, pubkey2);
-
-
-            let validators = get_chain_validators<Sui>();  
-
-            print(&utf8(b" VALIDATORS "));
-            print(&validators);
-        // print(&vector::length(&serialized_signature));
-
-        //  struct eth has drop, store {}
-
-            register_event<Sui,Sui>(&owner, serialized_signature , serialized_payload); 
-
-            register_event<Sui,Sui>(&owner2, serialized_signature , serialized_payload);           
-    //       print(&deserialize_message(&serialized_payload));
-
-        }
+    #[view]
+    public fun get_payout_seed(source_nullifier: vector<u8>): vector<u8> acquires PayoutSeeds {
+        let ps = borrow_global<PayoutSeeds>(@dev);
+        assert!(table::contains(&ps.seeds, source_nullifier), ERROR_NOT_FOUND);
+        *table::borrow(&ps.seeds, source_nullifier)
     }
-
+}

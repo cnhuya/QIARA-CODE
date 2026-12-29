@@ -1,6 +1,6 @@
 script {
     use dev::QiaraGovernanceV46;
-    use dev::QiaraStorageV26as storage;
+    use dev::QiaraStorageV26 as storage;
     use std::string::utf8;
     use std::bcs;
 

@@ -172,6 +172,8 @@ module dev::QiaraStorageV26{
         register_constant<u64>(admin, utf8(b"QiaraGovernance"), utf8(b"BURN_TAX"), 1_000_000, true, false, ); // 1 Qiara Token
         register_constant<u64>(admin, utf8(b"QiaraGovernance"), utf8(b"MINIMUM_TOTAL_VOTES_PERCENTAGE_SUPPLY"), 1_000_000, true, false, ); // 1%
         register_constant<u64>(admin, utf8(b"QiaraGovernance"), utf8(b"MINIMUM_QUARUM_FOR_PROPOSAL_TO_PASS"), 500, true, false, ); // 50.0%
+
+        register_constant<u64>(admin, utf8(b"QiaraGovernance"), utf8(b"MAXIMUM_ACTIVE_VALIDATORS"), 16, true, false, ); // 16
         
         //register_constant<u64>(admin, utf8(b"QiaraAuto"), utf8(b"MAX_DURATION"), 604_800, true, );
         //register_constant<u64>(admin, utf8(b"QiaraStaking"), utf8(b"UNLOCK_PERIOD"), 604_800, true, );

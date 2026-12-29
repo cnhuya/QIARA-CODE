@@ -266,39 +266,25 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         let current_epoch_u256 = (current_epoch as u256);
         let epoch_u256 = (epoch as u256);
 
-        // Absolute target epoch for the new deposit
-        let new_stake_unlock_epoch = current_epoch_u256 + epoch_u256;
-
-        let (weighted_unlock_epoch, weighted_duration) = if (user_staked == 0) {
-            (new_stake_unlock_epoch, epoch_u256)
+        let existing_rem = if ((user_lock_period as u256) > current_epoch_u256) {
+            (user_lock_period as u256) - current_epoch_u256
         } else {
-            // Floor expired locks at current_epoch
-            let existing_unlock_epoch = if ((user_lock_period as u256) < current_epoch_u256) {
-                current_epoch_u256
-            } else {
-                (user_lock_period as u256)
-            };
-
-            let total_staked_new = user_staked + amount_u256;
-            let weighted_sum = (user_staked * existing_unlock_epoch) + (amount_u256 * new_stake_unlock_epoch);
-            
-            // Round to nearest target unlock epoch
-            let target_unlock = (weighted_sum + (total_staked_new / 2)) / total_staked_new;
-            let duration = if (target_unlock > current_epoch_u256) {
-                target_unlock - current_epoch_u256
-            } else {
-                0
-            };
-
-            (target_unlock, duration)
+            0
         };
-        // Calculate stake fee using weighted lock DURATION
+        let weighted_duration = if (user_staked == 0) {
+            epoch_u256
+        } else {
+            let total_staked_new = user_staked + amount_u256;
+            ((user_staked * existing_rem) + (amount_u256 * epoch_u256) + (total_staked_new / 2)) / total_staked_new
+        };
+
         let (stake_fee, _) = calculate_stake_fee(amount_u256, (weighted_duration as u64));
+
         Margin::update_stake_locked_fee(shared, sender, token, chain, provider, stake_fee, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
         Liquidity::add_staked_locked_fee(token, chain, provider, stake_fee, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
 
         // Persist the updated weighted target unlock epoch in state
-        Margin::update_user_lock_period(shared, sender, token, chain, provider, (current_epoch as u64), (weighted_unlock_epoch as u64), Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
+        Margin::update_user_lock_period(shared, sender, token, chain, provider, (current_epoch as u64), (weighted_duration  as u64), Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
 
         // 2. Deposit physical LP shares directly using Shared's secure storage logic
         let lp_metadata = Liquidity::return_lp_metadata(token, chain, provider);
@@ -371,7 +357,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
     
     }
 
-    public fun c_bridge_unstake(validator: &signer, shared: String, sender: vector<u8>, token: String, chain: String, provider: String, amount: u64, permission: Permission ) acquires Permissions {
+    public fun c_bridge_unstake(validator: &signer, shared: String, sender: vector<u8>, token: String, chain: String, provider: String, amount: u64, nonce: u64, permission: Permission ) acquires Permissions {
         //let sender = bcs::to_bytes(&signer::address_of(validator));
         let _ = Oracle::get_fresh_price(token);
         let amount_u256 = (amount as u256) * 1000000000000000000;
@@ -419,9 +405,14 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         Margin::remove_stake(shared, sender, token, chain, provider, amount_u256, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
 
         // Burn the Token because the bridge is successful
-        let obj = Shared::ensure_shared_fungible_storage(shared,TokensCore::get_metadata(token), Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access));
+        let obj = Shared::ensure_shared_fungible_storage(shared, TokensCore::get_metadata(token), Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access));
 
-        let fa = TokensCore::withdraw(shared, obj, amount, chain);
+        let net_amount_u64 = (amount_u256 / 1000000000000000000 as u64);
+        let store_balance = fungible_asset::balance(obj);
+        let burn_amount_u64 = if (store_balance < net_amount_u64 && store_balance > 0) { store_balance } else { net_amount_u64 };
+        assert!(store_balance >= burn_amount_u64 && burn_amount_u64 > 0, ERROR_SHARED_STORE_INSUFFICIENT_BALANCE);
+
+        let fa = TokensCore::withdraw(shared, obj, burn_amount_u64, chain);
         TokensCore::burn_fa(token, chain, fa, TokensCore::give_permission(&borrow_global<Permissions>(@dev).tokens_core));
 
         let data = vector[
@@ -434,7 +425,9 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
             Event::create_data_struct(utf8(b"provider"), utf8(b"string"), bcs::to_bytes(&provider)),
 
             Event::create_data_struct(utf8(b"amount"), utf8(b"u256"), bcs::to_bytes(&amount_u256)),
-            
+            Event::create_data_struct(utf8(b"fee"), utf8(b"u256"), bcs::to_bytes(&fee)),
+
+
             Event::create_data_struct(utf8(b"points"), utf8(b"u256"), bcs::to_bytes(&user_points)),
             Event::create_data_struct(utf8(b"lend_rewards"), utf8(b"u256"), bcs::to_bytes(&user_lend_rewards)),
         
@@ -453,6 +446,8 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
             Event::create_data_struct(utf8(b"total_borrowed"), utf8(b"u256"), bcs::to_bytes(&total_borrowed)),
             Event::create_data_struct(utf8(b"total_staked"), utf8(b"u256"), bcs::to_bytes(&total_staked)),
             Event::create_data_struct(utf8(b"price"), utf8(b"u256"), bcs::to_bytes(&price)),
+
+            Event::create_data_struct(utf8(b"nonce"), utf8(b"u256"), bcs::to_bytes(&nonce)),
             
         ];
 
@@ -871,40 +866,24 @@ public entry fun stake_raw(
     let current_epoch_u256 = (current_epoch as u256);
     let epoch_u256 = (epoch as u256);
 
-    // Absolute target epoch for the new deposit
-    let new_stake_unlock_epoch = current_epoch_u256 + epoch_u256;
-
-    let (weighted_unlock_epoch, weighted_duration) = if (user_staked == 0) {
-        (new_stake_unlock_epoch, epoch_u256)
-    } else {
-        // Floor expired locks at current_epoch
-        let existing_unlock_epoch = if ((user_lock_period as u256) < current_epoch_u256) {
-            current_epoch_u256
-        } else {
-            (user_lock_period as u256)
-        };
-
-        let total_staked_new = user_staked + amount_u256;
-        let weighted_sum = (user_staked * existing_unlock_epoch) + (amount_u256 * new_stake_unlock_epoch);
-
-        // Round to nearest target unlock epoch
-        let target_unlock = (weighted_sum + (total_staked_new / 2)) / total_staked_new;
-        let duration = if (target_unlock > current_epoch_u256) {
-            target_unlock - current_epoch_u256
+   let existing_rem = if ((user_lock_period as u256) > current_epoch_u256) {
+            (user_lock_period as u256) - current_epoch_u256
         } else {
             0
         };
+        let weighted_duration = if (user_staked == 0) {
+            epoch_u256
+        } else {
+            let total_staked_new = user_staked + amount_u256;
+            ((user_staked * existing_rem) + (amount_u256 * epoch_u256) + (total_staked_new / 2)) / total_staked_new
+        };
 
-        (target_unlock, duration)
-    };
-
-    // Calculate stake fee using weighted lock DURATION
-    let (stake_fee, _) = calculate_stake_fee(amount_u256, (weighted_duration as u64));
+        let (stake_fee, _) = calculate_stake_fee(amount_u256, (weighted_duration as u64));
     Margin::update_stake_locked_fee(shared, sender, token, chain, provider, stake_fee, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
     Liquidity::add_staked_locked_fee(token, chain, provider, stake_fee, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
 
     // Persist the updated weighted target unlock epoch in state
-    Margin::update_user_lock_period(shared, sender, token, chain, provider, (current_epoch as u64), (weighted_unlock_epoch as u64), Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
+    Margin::update_user_lock_period(shared, sender, token, chain, provider, (current_epoch as u64), (weighted_duration  as u64), Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
 
     // Deposit minted LP shares directly using Shared's secure storage logic
     let lp_metadata = Liquidity::return_lp_metadata(token, chain, provider);
@@ -963,39 +942,24 @@ public entry fun stake_raw(
         let current_epoch_u256 = (current_epoch as u256);
         let epoch_u256 = (epoch as u256);
 
-        // Absolute target epoch for the new deposit
-        let new_stake_unlock_epoch = current_epoch_u256 + epoch_u256;
-
-        let (weighted_unlock_epoch, weighted_duration) = if (user_staked == 0) {
-            (new_stake_unlock_epoch, epoch_u256)
+let existing_rem = if ((user_lock_period as u256) > current_epoch_u256) {
+            (user_lock_period as u256) - current_epoch_u256
         } else {
-            // Floor expired locks at current_epoch
-            let existing_unlock_epoch = if ((user_lock_period as u256) < current_epoch_u256) {
-                current_epoch_u256
-            } else {
-                (user_lock_period as u256)
-            };
-
-            let total_staked_new = user_staked + amount_u256;
-            let weighted_sum = (user_staked * existing_unlock_epoch) + (amount_u256 * new_stake_unlock_epoch);
-            
-            // Round to nearest target unlock epoch
-            let target_unlock = (weighted_sum + (total_staked_new / 2)) / total_staked_new;
-            let duration = if (target_unlock > current_epoch_u256) {
-                target_unlock - current_epoch_u256
-            } else {
-                0
-            };
-
-            (target_unlock, duration)
+            0
         };
-        // Calculate stake fee using weighted lock DURATION
+        let weighted_duration = if (user_staked == 0) {
+            epoch_u256
+        } else {
+            let total_staked_new = user_staked + amount_u256;
+            ((user_staked * existing_rem) + (amount_u256 * epoch_u256) + (total_staked_new / 2)) / total_staked_new
+        };
+
         let (stake_fee, _) = calculate_stake_fee(amount_u256, (weighted_duration as u64));
         Margin::update_stake_locked_fee(shared, sender, token, chain, provider, stake_fee, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
         Liquidity::add_staked_locked_fee(token, chain, provider, stake_fee, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
 
         // Persist the updated weighted target unlock epoch in state
-        Margin::update_user_lock_period(shared, sender, token, chain, provider, (current_epoch as u64), (weighted_unlock_epoch as u64), Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
+        Margin::update_user_lock_period(shared, sender, token, chain, provider, (current_epoch as u64), (weighted_duration  as u64), Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
 
         // UPGRADE: Deposit minted LP shares directly using Shared's secure storage logic
         let lp_metadata = Liquidity::return_lp_metadata(token, chain, provider);

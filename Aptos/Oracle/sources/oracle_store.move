@@ -8,7 +8,9 @@ module dev::QiaraOracleV18 {
     use aptos_framework::aptos_coin::AptosCoin;
     use aptos_framework::aptos_account;
     use aptos_std::simple_map::{Self as map, SimpleMap as Map};
-
+    use aptos_std::aptos_hash::keccak256;
+    use std::table::{Self as table, Table};
+    use aptos_framework::randomness;
     use event::QiaraEventV1::{Self as Event};
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraSharedV18::{Self as Shared};
@@ -39,6 +41,15 @@ module dev::QiaraOracleV18 {
     }
 
     // === STRUCTS === //
+
+    struct OracleRoundSeeds has key {
+        seeds: Table<u64, vector<u8>>,
+    }
+
+    struct OracleSeed has key {
+        epoch_seed: vector<u8>,
+    }
+
     struct RoundSubmission has store, drop, copy {
         validator: String,
         price: u128,
@@ -78,6 +89,8 @@ module dev::QiaraOracleV18 {
     // === INIT === //
     fun init_module(admin: &signer) {
         assert!(signer::address_of(admin) == @dev, ERROR_NOT_ADMIN);
+        if (!exists<OracleSeed>(@dev)) move_to(admin, OracleSeed { epoch_seed: keccak256(b"initial_seed") });
+        if (!exists<OracleRoundSeeds>(@dev)) move_to(admin, OracleRoundSeeds { seeds: table::new() });
         if (!exists<Prices>(@dev)) {
             move_to(admin, Prices {
                 prices: map::new(),
@@ -86,6 +99,39 @@ module dev::QiaraOracleV18 {
                 fee_escrow: coin::zero<AptosCoin>(),
             });
         };
+    }
+
+public fun sync_epoch_seed(seed: vector<u8>, _perm: &Permission) acquires OracleSeed {
+        assert!(exists<OracleSeed>(@dev), ERROR_NOT_ADMIN);
+        borrow_global_mut<OracleSeed>(@dev).epoch_seed = seed;
+    }
+
+    fun read_u64_le(b: &vector<u8>): u64 {
+        let res: u64 = 0;
+        let i: u8 = 0;
+        while (i < 8) {
+            res = res | ((*vector::borrow(b, (i as u64)) as u64) << (i * 8));
+            i = i + 1;
+        };
+        res
+    }
+
+    fun select_oracle_committee(seed: &vector<u8>, round_id: u64, total: u64, size: u64): vector<u64> {
+        let eff = if (total < size) total else size;
+        let out = vector::empty<u64>();
+        let base_in = *seed;
+        vector::append(&mut base_in, bcs::to_bytes(&round_id));
+        let base = keccak256(base_in);
+
+        let counter: u64 = 0;
+        while (vector::length(&out) < eff) {
+            let buf = base;
+            vector::append(&mut buf, bcs::to_bytes(&counter));
+            let idx = read_u64_le(&keccak256(buf)) % total;
+            counter = counter + 1;
+            if (!vector::contains(&out, &idx)) vector::push_back(&mut out, idx);
+        };
+        out
     }
 
     // === DYNAMIC STORAGE READERS === //
@@ -138,69 +184,66 @@ inline fun get_backend_address_fee_excepted(): address {
     }
 
     // === 1. REQUEST PULL ROUND === //
-public entry fun request_price_pull(caller: &signer, symbols: vector<String>) acquires Prices {
-    let state = borrow_global_mut<Prices>(@dev);
-    let now = timestamp::now_seconds();
-    let max_age = get_max_price_age_secs();
-    let required_quorum = get_required_quorum();
+    #[randomness]
+    entry fun request_price_pull(caller: &signer, symbols: vector<String>) acquires Prices, OracleRoundSeeds {
+        let state = borrow_global_mut<Prices>(@dev);
+        let now = timestamp::now_seconds();
+        let max_age = get_max_price_age_secs();
+        let required_quorum = get_required_quorum();
 
-    let round_id = state.next_round_id;
-    let needed = vector::empty<String>();
-    let len = vector::length(&symbols);
-    let i = 0;
+        let round_id = state.next_round_id;
+        let needed = vector::empty<String>();
+        let len = vector::length(&symbols);
+        let i = 0;
 
-    while (i < len) {
-        let sym = *vector::borrow(&symbols, i);
-        if (!map::contains_key(&state.prices, &sym)) {
-            map::upsert(&mut state.prices, sym, PriceStore {
-                price: 0,
-                publish_time: 0,
-                round_id: 0,
-                request_time: 0,
-                settled: true,
-                rewards_left: 0,
-                submissions: vector::empty(),
-            });
+        while (i < len) {
+            let sym = *vector::borrow(&symbols, i);
+            if (!map::contains_key(&state.prices, &sym)) {
+                map::upsert(&mut state.prices, sym, PriceStore {
+                    price: 0, publish_time: 0, round_id: 0, request_time: 0,
+                    settled: true, rewards_left: 0, submissions: vector::empty(),
+                });
+            };
+            let store = map::borrow_mut(&mut state.prices, &sym);
+            let expired = !store.settled && now > store.request_time + max_age;
+            if ((store.settled || expired) && now >= store.request_time && now >= store.publish_time && !vector::contains(&needed, &sym)) {
+                store.round_id = round_id;
+                store.request_time = now;
+                store.settled = false;
+                store.rewards_left = required_quorum;
+                store.submissions = vector::empty();
+                vector::push_back(&mut needed, sym);
+            };
+            i = i + 1;
         };
 
-        let store = map::borrow_mut(&mut state.prices, &sym);
-        let expired = !store.settled && now > store.request_time + max_age;
-        let cooldown_ok = now >= store.request_time && now >= store.publish_time ;
+        let needed_len = vector::length(&needed);
+        if (needed_len == 0) return;
 
-        if ((store.settled || expired) && cooldown_ok && !vector::contains(&needed, &sym)) {
-            store.round_id = round_id;
-            store.request_time = now;
-            store.settled = false;
-            store.rewards_left = required_quorum;
-            store.submissions = vector::empty();
-            vector::push_back(&mut needed, sym);
+        state.next_round_id = round_id + 1;
+
+        if (get_backend_address_fee_excepted() != signer::address_of(caller)) {
+            let total_fee = get_oracle_pull_request_fee() * required_quorum * needed_len;
+            if (total_fee > 0) {
+                coin::merge(&mut state.fee_escrow, coin::withdraw<AptosCoin>(caller, total_fee));
+            };
         };
-        i = i + 1;
-    };
 
-    let needed_len = vector::length(&needed);
-    if (needed_len == 0) return;
-
-    state.next_round_id = round_id + 1;
-
-    // 🟢 FIXED: Use != and the correct caller variable
-    if (get_backend_address_fee_excepted() != signer::address_of(caller)) {
-        let total_fee = get_oracle_pull_request_fee() * required_quorum * needed_len;
-        if (total_fee > 0) {
-            coin::merge(&mut state.fee_escrow, coin::withdraw<AptosCoin>(caller, total_fee));
+        let round_seed = randomness::bytes(32);
+        if (exists<OracleRoundSeeds>(@dev)) {
+            table::upsert(&mut borrow_global_mut<OracleRoundSeeds>(@dev).seeds, round_id, round_seed);
         };
-    };
 
-    let data = vector[
-        Event::create_data_struct(utf8(b"round_id"), utf8(b"u64"), bcs::to_bytes(&round_id)),
-        Event::create_data_struct(utf8(b"symbols"), utf8(b"vector<string>"), bcs::to_bytes(&needed)),
-        Event::create_data_struct(utf8(b"request_time"), utf8(b"u64"), bcs::to_bytes(&now)),
-    ];
-    Event::emit_oracle_event(utf8(b"Price Pull Request"), data);
-}
+        Event::emit_oracle_event(utf8(b"Price Pull Request"), vector[
+            Event::create_data_struct(utf8(b"round_id"), utf8(b"u64"), bcs::to_bytes(&round_id)),
+            Event::create_data_struct(utf8(b"symbols"), utf8(b"vector<string>"), bcs::to_bytes(&needed)),
+            Event::create_data_struct(utf8(b"request_time"), utf8(b"u64"), bcs::to_bytes(&now)),
+            Event::create_data_struct(utf8(b"epoch_seed"), utf8(b"vector<u8>"), round_seed),
+        ]);
+    }
 
     // === 2. VALIDATOR ROUND SUBMISSION === //
-    public entry fun batch_submit_pull_prices(caller: &signer,validator_shared: String,symbols: vector<String>,prices_vec: vector<u128>,round_id: u64,) acquires Prices {
+    public entry fun batch_submit_pull_prices(caller: &signer,validator_shared: String,symbols: vector<String>,prices_vec: vector<u128>,round_id: u64,) acquires Prices, OracleSeed, OracleRoundSeeds {
         let total = vector::length(&symbols);
         assert!(total == vector::length(&prices_vec), ERROR_INVALID_LENGTH);
 
@@ -222,7 +265,7 @@ public entry fun request_price_pull(caller: &signer, symbols: vector<String>) ac
         };
     }
 
-    fun submit_pull_price_internal(caller: &signer,validator_shared: String,symbol: String,price: u128,round_id: u64,): (bool, bool) acquires Prices {
+    fun submit_pull_price_internal(caller: &signer,validator_shared: String,symbol: String,price: u128,round_id: u64,): (bool, bool) acquires Prices, OracleSeed, OracleRoundSeeds {
         if (!exists<Prices>(@dev)) {
             emit_oracle_error(&symbol, round_id, utf8(b"Not Initialized"));
             return (false, true)
@@ -247,32 +290,28 @@ public entry fun request_price_pull(caller: &signer, symbols: vector<String>) ac
             emit_oracle_error(&symbol, round_id, utf8(b"Insufficient Active Validators"));
             return (false, true)
         };
+let seed = if (exists<OracleRoundSeeds>(@dev) && table::contains(&borrow_global<OracleRoundSeeds>(@dev).seeds, round_id)) {
+            *table::borrow(&borrow_global<OracleRoundSeeds>(@dev).seeds, round_id)
+        } else if (exists<OracleSeed>(@dev)) {
+            borrow_global<OracleSeed>(@dev).epoch_seed
+        } else {
+            keccak256(b"initial_seed")
+        };
 
-        let eff_committee = if (total_val < committee_size) total_val else committee_size;
-        let is_in_committee = false;
-        let c = 0;
-        while (c < eff_committee) {
-            if (*vector::borrow(&state.active_validators, (round_id + c) % total_val) == validator_shared) {
-                is_in_committee = true;
-                break
-            };
-            c = c + 1;
-        };
-        if (!is_in_committee) {
-            emit_oracle_error(&symbol, round_id, utf8(b"Not In Committee"));
-            return (false, true)
-        };
+        let (found_idx, my_idx) = vector::index_of(&state.active_validators, &validator_shared);
+        let picked = select_oracle_committee(&seed, round_id, total_val, committee_size);
+        let is_in_committee = found_idx && vector::contains(&picked, &my_idx);
 
         if (!map::contains_key(&state.prices, &symbol)) {
             emit_oracle_error(&symbol, round_id, utf8(b"Unknown Round"));
             return (false, true)
         };
-
         let store = map::borrow_mut(&mut state.prices, &symbol);
-        if (round_id != store.round_id) {
-            emit_oracle_error(&symbol, round_id, utf8(b"Stale Round"));
+        if (!is_in_committee && !(found_idx && now >= store.request_time + (max_age / 2))) {
+            emit_oracle_error(&symbol, round_id, utf8(b"Not In Committee"));
             return (false, true)
         };
+
         if (store.settled) {
             return (false, false)
         };
