@@ -235,6 +235,44 @@ module dev::QiaraValidatorsV116 {
         (av.list, get_epoch_seed(), av.epoch)
     }
 
+#[view]
+    public fun get_selected_validators(
+        event_id: vector<u8>,
+        committee_size: u64,
+    ): vector<String> acquires ActiveValidators, CommitteeState {
+        let active = &borrow_global<ActiveValidators>(@dev).list;
+        let total = vector::length(active);
+        if (total == 0) return vector::empty();
+        let seed = get_epoch_seed();
+        let idxs = select_committee_indices(&seed, &event_id, total, committee_size);
+        let out = vector::empty<String>();
+        let i = 0;
+        while (i < vector::length(&idxs)) {
+            vector::push_back(&mut out, *vector::borrow(active, *vector::borrow(&idxs, i)));
+            i = i + 1;
+        };
+        out
+    }
+
+    #[view]
+    public fun get_selected_validators_with_seed(
+        seed: vector<u8>,
+        event_id: vector<u8>,
+        committee_size: u64,
+    ): vector<String> acquires ActiveValidators {
+        let active = &borrow_global<ActiveValidators>(@dev).list;
+        let total = vector::length(active);
+        if (total == 0) return vector::empty();
+        let idxs = select_committee_indices(&seed, &event_id, total, committee_size);
+        let out = vector::empty<String>();
+        let i = 0;
+        while (i < vector::length(&idxs)) {
+            vector::push_back(&mut out, *vector::borrow(active, *vector::borrow(&idxs, i)));
+            i = i + 1;
+        };
+        out
+    }
+
     // === PLACEBO / TEST EVENT EMITTERS === //
     public entry fun test_emit_register_validator(
         signer: &signer,

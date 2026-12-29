@@ -183,6 +183,28 @@ inline fun get_backend_address_fee_excepted(): address {
         borrow_global<Prices>(@dev).active_validators
     }
 
+#[view]
+    public fun get_oracle_round_committee(round_id: u64): (vector<u8>, vector<String>) acquires Prices, OracleSeed, OracleRoundSeeds {
+        let active = &borrow_global<Prices>(@dev).active_validators;
+        let total = vector::length(active);
+        let seed = if (exists<OracleRoundSeeds>(@dev) && table::contains(&borrow_global<OracleRoundSeeds>(@dev).seeds, round_id)) {
+            *table::borrow(&borrow_global<OracleRoundSeeds>(@dev).seeds, round_id)
+        } else if (exists<OracleSeed>(@dev)) {
+            borrow_global<OracleSeed>(@dev).epoch_seed
+        } else {
+            keccak256(b"initial_seed")
+        };
+        let out = vector::empty<String>();
+        if (total == 0) return (seed, out);
+        let idxs = select_oracle_committee(&seed, round_id, total, get_committee_pool_size());
+        let i = 0;
+        while (i < vector::length(&idxs)) {
+            vector::push_back(&mut out, *vector::borrow(active, *vector::borrow(&idxs, i)));
+            i = i + 1;
+        };
+        (seed, out)
+    }
+
     // === 1. REQUEST PULL ROUND === //
     #[randomness]
     entry fun request_price_pull(caller: &signer, symbols: vector<String>) acquires Prices, OracleRoundSeeds {
