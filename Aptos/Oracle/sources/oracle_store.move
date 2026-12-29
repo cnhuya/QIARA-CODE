@@ -1,4 +1,4 @@
-module dev::QiaraOracleV18 {
+module dev::QiaraOracleV19 {
     use std::string::{String, utf8};
     use std::vector;
     use std::bcs;

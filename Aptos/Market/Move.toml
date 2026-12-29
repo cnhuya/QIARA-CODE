@@ -1,5 +1,5 @@
     [package]
-    name = "QiaraVaultsV125"
+    name = "QiaraVaultsV127"
     version = "2.1.1"
     authors = []
 
@@ -23,27 +23,27 @@ local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-framewor
     rev = 'main'
     subdir = 'Aptos/Util'
 
-    [dependencies.QiaraTokensV101]
+    [dependencies.QiaraTokensV102]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/TokensCore'
 
-    [dependencies.QiaraOracleV18]
+    [dependencies.QiaraOracleV19]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/oracle'
 
-    [dependencies.QiaraTypesV101]
+    [dependencies.QiaraTypesV102]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Types'
 
-    [dependencies.QiaraMarginV101]
+    [dependencies.QiaraMarginV102]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Margin'
 
-    [dependencies.QiaraLiquidityV125]
+    [dependencies.QiaraLiquidityV127]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Liquidity'
@@ -58,7 +58,7 @@ local = "C:/Users/Kristian/aptos-core-pinned/aptos-move/framework/aptos-framewor
     rev = 'main'
     subdir = 'Aptos/Storage'
 
-    [dependencies.QiaraGasV16]
+    [dependencies.QiaraGasV17]
     git = 'https://github.com/cnhuya/AEXIS-CODE.git'
     rev = 'main'
     subdir = 'Aptos/Gas'

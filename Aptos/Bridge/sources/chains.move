@@ -1,4 +1,4 @@
-module dev::QiaraBridgeV115 {
+module dev::QiaraBridgeV116 {
     use std::signer;
     use std::string::{String, utf8};
     use std::vector;
@@ -15,16 +15,16 @@ module dev::QiaraBridgeV115 {
     use event::QiaraEventV1 as Event;
     use dev::QiaraStorageV26 as storage;
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
-    use dev::QiaraTokensCoreV101::{Self as TokensCore, Access as TokensCoreAccess};
-    use dev::QiaraTokensQiaraV101::{Self as TokensQiara, Access as TokensQiaraAccess};
-    use dev::QiaraTokensOmnichainV101::{Self as TokensOmnichain, Access as TokensOmnichainAccess};
-    use dev::QiaraVaultsV125::{Self as Market, Access as MarketAccess};
+    use dev::QiaraTokensCoreV102::{Self as TokensCore, Access as TokensCoreAccess};
+    use dev::QiaraTokensQiaraV102::{Self as TokensQiara, Access as TokensQiaraAccess};
+    use dev::QiaraTokensOmnichainV102::{Self as TokensOmnichain, Access as TokensOmnichainAccess};
+    use dev::QiaraVaultsV127::{Self as Market, Access as MarketAccess};
     use dev::QiaraGovernanceV46::{Self as Governance, Access as GovernanceAcess};
-    use dev::QiaraPayloadV115 as Payload;
-    use dev::QiaraValidatorsV115::{Self as Validators, Access as ValidatorsAccess};
-    use dev::QiaraPerpsOrdersV93::{Self as PerpOrders, Access as PerpOrdersAccess};
-    use dev::QiaraPerpsV93::{Self as Perps, Access as PerpAccess};
-    use dev::QiaraRanksV101::{Self as Ranks};
+    use dev::QiaraPayloadV116 as Payload;
+    use dev::QiaraValidatorsV116::{Self as Validators, Access as ValidatorsAccess};
+    use dev::QiaraPerpsOrdersV94::{Self as PerpOrders, Access as PerpOrdersAccess};
+    use dev::QiaraPerpsV94::{Self as Perps, Access as PerpAccess};
+    use dev::QiaraRanksV102::{Self as Ranks};
 
     const STORAGE: address = @dev;
 

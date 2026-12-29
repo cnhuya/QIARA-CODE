@@ -16,7 +16,7 @@ module dev::QiaraTokensCoreV10 {
     use dev::QiaraTokensTypesV10::{Self as TokensType,  Bitcoin, Ethereum, Solana, Sui, Deepbook, Injective, Aerodrome, Virtuals, Supra, USDT, USDC};
     use dev::QiaraTokensMetadataV10::{Self as TokensMetadata};
     use dev::QiaraTokensOmnichainV10::{Self as TokensOmnichain, Access as TokensOmnichainAccess};
-    use dev::QiaraChainTypesV16::{Self as ChainTypes, Sui as SuiChain, Base, Solana as SolanaChain, Injective as InjectiveChain, Supra as SupraChain };
+    use dev::QiaraChainTypesV17::{Self as ChainTypes, Sui as SuiChain, Base, Solana as SolanaChain, Injective as InjectiveChain, Supra as SupraChain };
 
     const ADMIN: address = @dev;
 

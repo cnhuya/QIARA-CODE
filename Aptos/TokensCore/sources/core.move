@@ -1,4 +1,4 @@
-module dev::QiaraTokensCoreV101{
+module dev::QiaraTokensCoreV102{
     use std::signer;
     use std::option;
     use std::vector;
@@ -14,25 +14,25 @@ module dev::QiaraTokensCoreV101{
     use aptos_framework::account;
     use aptos_framework::object::{Self, Object};
     use std::string::{Self as string, String, utf8};
-use dev::QiaraOracleV18::{Self as Oracle};
+use dev::QiaraOracleV19::{Self as Oracle};
     use aptos_std::string_utils ::{Self as string_utils};
 
 
     use dev::QiaraMathV4::{Self as Math};
-    use dev::QiaraTokensMetadataV101::{Self as TokensMetadata};
-    use dev::QiaraTokensOmnichainV101::{Self as TokensOmnichain, Access as TokensOmnichainAccess};
-    use dev::QiaraTokensTiersV101::{Self as TokensTiers};
-    use dev::QiaraTokensQiaraV101::{Self as TokensQiara,  Access as TokensQiaraAccess};
+    use dev::QiaraTokensMetadataV102::{Self as TokensMetadata};
+    use dev::QiaraTokensOmnichainV102::{Self as TokensOmnichain, Access as TokensOmnichainAccess};
+    use dev::QiaraTokensTiersV102::{Self as TokensTiers};
+    use dev::QiaraTokensQiaraV102::{Self as TokensQiara,  Access as TokensQiaraAccess};
     use dev::QiaraNonceV4::{Self as Nonce, Access as NonceAccess};
 
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
 
     use event::QiaraEventV1::{Self as Event};
-    use dev::QiaraStoragesV101::{Self as Storages};
+    use dev::QiaraStoragesV102::{Self as Storages};
 
-    use dev::QiaraChainTypesV101::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV101::{Self as TokensType};
-    use dev::QiaraProviderTypesV101::{Self as ProviderTypes};
+    use dev::QiaraChainTypesV102::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV102::{Self as TokensType};
+    use dev::QiaraProviderTypesV102::{Self as ProviderTypes};
 
     const ADMIN: address = @dev;
 
@@ -274,12 +274,12 @@ use dev::QiaraOracleV18::{Self as Oracle};
 
         let deposit = function_info::new_function_info(
             admin,
-            string::utf8(b"QiaraTokensCoreV101"),
+            string::utf8(b"QiaraTokensCoreV102"),
             string::utf8(b"c_deposit"),
         );
         let withdraw = function_info::new_function_info(
             admin,
-            string::utf8(b"QiaraTokensCoreV101"),
+            string::utf8(b"QiaraTokensCoreV102"),
             string::utf8(b"c_withdraw"),
         );
    
