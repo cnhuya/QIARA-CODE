@@ -400,6 +400,59 @@ let seed = if (exists<OracleRoundSeeds>(@dev) && table::contains(&borrow_global<
         (false, false)
     }
 
+public fun settle_median_price(
+        symbol: String,
+        prices_vec: vector<u128>,
+        min_valid: u64,
+        _perm: &Permission,
+    ): bool acquires Prices {
+        let len = vector::length(&prices_vec);
+        if (len == 0 || len < min_valid) return false;
+
+        let state = borrow_global_mut<Prices>(@dev);
+        let now = timestamp::now_seconds();
+        let max_divergence = get_max_divergence();
+
+        sort_prices(&mut prices_vec);
+        let median = *vector::borrow(&prices_vec, len / 2);
+        if (median == 0) return false;
+
+        let valid_count: u64 = 0;
+        let j = 0;
+        while (j < len) {
+            if (calculate_divergence(*vector::borrow(&prices_vec, j), median) <= max_divergence) {
+                valid_count = valid_count + 1;
+            };
+            j = j + 1;
+        };
+        if (valid_count < min_valid) {
+            emit_oracle_error(&symbol, 0, utf8(b"Price Divergence Too High"));
+            return false
+        };
+
+        if (!map::contains_key(&state.prices, &symbol)) {
+            map::add(&mut state.prices, symbol, PriceStore {
+                price: median,
+                publish_time: now,
+                round_id: 0,
+                request_time: 0,
+                settled: true,
+                rewards_left: 0,
+                submissions: vector::empty(),
+            });
+            emit_price_change(&symbol, 0, median, now);
+        } else {
+            let store = map::borrow_mut(&mut state.prices, &symbol);
+            let old_price = store.price;
+            store.price = median;
+            store.publish_time = now;
+            store.settled = true;
+            store.rewards_left = 0;
+            store.submissions = vector::empty();
+            emit_price_change(&symbol, old_price, median, now);
+        };
+        true
+    }
     // === INITIAL PRICE SETTER === //
     /// Seeds the price for an asset (e.g. when registering a new token).
     /// Creates the PriceStore if missing and overwrites the price otherwise.

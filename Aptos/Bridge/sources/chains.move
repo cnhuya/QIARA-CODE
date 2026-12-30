@@ -10,7 +10,6 @@ module dev::QiaraBridgeV116 {
     use aptos_std::simple_map::{Self as map, SimpleMap as Map};
     use aptos_std::secp256k1;
     use aptos_std::aptos_hash::keccak256;
-    use aptos_framework::randomness;
 
     use event::QiaraEventV1 as Event;
     use dev::QiaraStorageV26 as storage;
@@ -25,6 +24,7 @@ module dev::QiaraBridgeV116 {
     use dev::QiaraPerpsOrdersV94::{Self as PerpOrders, Access as PerpOrdersAccess};
     use dev::QiaraPerpsV94::{Self as Perps, Access as PerpAccess};
     use dev::QiaraRanksV102::{Self as Ranks};
+    use dev::QiaraOracleV19::{Self as Oracle, Access as OracleAccess};
 
     const STORAGE: address = @dev;
 
@@ -82,9 +82,13 @@ module dev::QiaraBridgeV116 {
         main: Table<vector<u8>, MainVotes>,
     }
 
-    /// Upgrade-safe store mapping source_nullifier -> VRF payout_seed.
-    struct PayoutSeeds has key {
-        seeds: Table<vector<u8>, vector<u8>>,
+    struct OracleCap has key {
+        access: OracleAccess,
+    }
+
+    /// nullifier -> (validator -> submitted prices matching price_symbols)
+    struct PriceVotes has key {
+        votes: Table<vector<u8>, Map<String, vector<u128>>>,
     }
 
     fun init_module(admin: &signer) {
@@ -104,31 +108,31 @@ module dev::QiaraBridgeV116 {
         if (!exists<EventsStore>(@dev)) {
             move_to(admin, EventsStore { main: table::new() });
         };
-        if (!exists<PayoutSeeds>(@dev)) {
-            move_to(admin, PayoutSeeds { seeds: table::new() });
+        if (!exists<OracleCap>(@dev)) {
+            move_to(admin, OracleCap { access: Oracle::give_access(admin) });
+        };
+        if (!exists<PriceVotes>(@dev)) {
+            move_to(admin, PriceVotes { votes: table::new() });
         };
     }
 
     /// One-time helper for upgrading existing deployments.
-    public entry fun init_payout_seeds(admin: &signer) {
+    public entry fun init_bridge_oracle(admin: &signer) {
         assert!(signer::address_of(admin) == @dev, ERROR_NOT_ADMIN);
-        if (!exists<PayoutSeeds>(@dev)) {
-            move_to(admin, PayoutSeeds { seeds: table::new() });
+        if (!exists<OracleCap>(@dev)) {
+            move_to(admin, OracleCap { access: Oracle::give_access(admin) });
+        };
+        if (!exists<PriceVotes>(@dev)) {
+            move_to(admin, PriceVotes { votes: table::new() });
         };
     }
 
     // === HELPERS === //
-    fun is_payout_event(event_type: &String): bool {
-        *event_type == utf8(b"Bridge Unstake")
-            || *event_type == utf8(b"Modular Withdraw")
-            || *event_type == utf8(b"Bridge Borrow")
-    }
-
-    fun pool_size(): u64 {
+    inline fun pool_size(): u64 {
         storage::expect_u64(storage::viewConstant(utf8(b"QiaraBridge"), utf8(b"COMMITTEE_POOL_SIZE")))
     }
 
-    fun min_unique_validators(): u64 {
+    inline fun min_unique_validators(): u64 {
         (storage::expect_u8(storage::viewConstant(utf8(b"QiaraBridge"), utf8(b"MINIMUM_UNIQUE_VALIDATORS"))) as u64)
     }
 
@@ -174,88 +178,61 @@ module dev::QiaraBridgeV116 {
         let collected = vector::empty<vector<u8>>();
         let keys = map::keys(&votes.votes);
         let i = 0;
-        while (i < vector::length(&keys)) {
+        let len = vector::length(&keys);
+        while (i < len) {
             vector::push_back(&mut collected, map::borrow(&votes.votes, vector::borrow(&keys, i)).signature);
             i = i + 1;
         };
         collected
     }
 
-    // === ENTRY FUNCTIONS === //
-
-    /// Step 2 (payout attestation) — verifies committee using the VRF seed stored under source_nullifier.
-    public entry fun register_payout(
-        _signer: &signer,
-        validator: String,
-        event_type: String,
-        chain: String,
-        source_nullifier: vector<u8>,
-        nullifier: vector<u8>,
-        raw_payload: vector<u8>,
-        signature: vector<u8>,
-    ) acquires EventsStore, Permissions, PayoutSeeds {
-        let vote_weight = verify_validator_sig(validator, nullifier, raw_payload, signature);
-        assert!(vote_weight > 0, ERROR_INVALID_VOTING_POWER);
-
-        let seed = if (exists<PayoutSeeds>(STORAGE) && table::contains(&borrow_global<PayoutSeeds>(STORAGE).seeds, source_nullifier)) {
-            *table::borrow(&borrow_global<PayoutSeeds>(STORAGE).seeds, source_nullifier)
-        } else {
-            Validators::get_epoch_seed()
-        };
-
-        let store = borrow_global_mut<EventsStore>(STORAGE);
-        let first_seen = if (table::contains(&store.main, nullifier)) {
-            table::borrow(&store.main, nullifier).time
-        } else { 0 };
-        Validators::assert_committee_with_seed_or_fallback(validator, &seed, &nullifier, pool_size(), first_seen);
-
-        let vote = Vote { signature, weight: 1 };
-        let cap = borrow_global<Permissions>(STORAGE);
-        if (table::contains(&store.main, nullifier)) {
-            let votes = table::borrow_mut(&mut store.main, nullifier);
-            assert!(!votes.is_validated, ERROR_DUPLICATE_EVENT);
-            if (!map::contains_key(&votes.votes, &validator)) {
-                map::add(&mut votes.votes, validator, vote);
-                votes.total_weight = votes.total_weight + 1;
-                Validators::acrue_vote(validator, 1);
-                Validators::mark_active(validator, &Validators::give_permission(&cap.validators));
+    fun record_price_vote(nullifier: vector<u8>, validator: String, prices: vector<u128>) acquires PriceVotes {
+        if (vector::is_empty(&prices) || !exists<PriceVotes>(STORAGE)) return;
+        let tbl = &mut borrow_global_mut<PriceVotes>(STORAGE).votes;
+        if (table::contains(tbl, nullifier)) {
+            let m = table::borrow_mut(tbl, nullifier);
+            if (!map::contains_key(m, &validator)) {
+                map::add(m, validator, prices);
             };
         } else {
-            let vote_map = map::new();
-            map::add(&mut vote_map, validator, vote);
-            table::add(&mut store.main, nullifier, MainVotes {
-                votes: vote_map,
-                data_types: vector::empty(),
-                data: vector::empty(),
-                raw_payload,
-                total_weight: 1,
-                time: timestamp::now_seconds(),
-                is_validated: false,
-            });
-            Validators::acrue_vote(validator, 1);
-            Validators::mark_active(validator, &Validators::give_permission(&cap.validators));
-        };
-
-        let min_unique = min_unique_validators();
-        let votes = table::borrow_mut(&mut store.main, nullifier);
-        if (!votes.is_validated && (vector::length(&map::keys(&votes.votes)) as u64) >= min_unique) {
-            votes.is_validated = true;
-            Event::emit_validation_event(utf8(b"Validated Event"), vector[
-                Event::create_data_struct(utf8(b"validator"), utf8(b"string"), bcs::to_bytes(&validator)),
-                Event::create_data_struct(utf8(b"event_type"), utf8(b"string"), bcs::to_bytes(&event_type)),
-                Event::create_data_struct(utf8(b"consensus_type"), utf8(b"string"), bcs::to_bytes(&utf8(b"crosschain"))),
-                Event::create_data_struct(utf8(b"identifier"), utf8(b"vector<u8>"), nullifier),
-                Event::create_data_struct(utf8(b"total_weight"), utf8(b"u128"), bcs::to_bytes(&(min_unique as u128))),
-                Event::create_data_struct(utf8(b"raw_payload"), utf8(b"vector<u8>"), raw_payload),
-                Event::create_data_struct(utf8(b"signatures"), utf8(b"vector<vector<u8>>"), bcs::to_bytes(&collect_sigs(votes))),
-                Event::create_data_struct(utf8(b"chain"), utf8(b"string"), bcs::to_bytes(&chain)),
-            ]);
+            let m = map::new<String, vector<u128>>();
+            map::add(&mut m, validator, prices);
+            table::add(tbl, nullifier, m);
         };
     }
 
-    /// Step 1 (request + settlement). Uses #[randomness] so payout committees are true Aptos VRF.
-    #[randomness]
-    entry fun register_event(
+    fun settle_price_votes(nullifier: vector<u8>, symbols: &vector<String>, min_valid: u64) acquires PriceVotes, OracleCap {
+        let sym_len = vector::length(symbols);
+        if (sym_len == 0 || !exists<PriceVotes>(STORAGE) || !exists<OracleCap>(STORAGE)) return;
+        let tbl = &mut borrow_global_mut<PriceVotes>(STORAGE).votes;
+        if (!table::contains(tbl, nullifier)) return;
+
+        let vote_map = table::remove(tbl, nullifier);
+        let voters = map::keys(&vote_map);
+        let vlen = vector::length(&voters);
+        let perm = Oracle::give_permission(&borrow_global<OracleCap>(STORAGE).access);
+
+        let s = 0;
+        while (s < sym_len) {
+            let col = vector::empty<u128>();
+            let v = 0;
+            while (v < vlen) {
+                let pv = map::borrow(&vote_map, vector::borrow(&voters, v));
+                if (vector::length(pv) > s) {
+                    vector::push_back(&mut col, *vector::borrow(pv, s));
+                };
+                v = v + 1;
+            };
+            if (!vector::is_empty(&col)) {
+                Oracle::settle_median_price(*vector::borrow(symbols, s), col, min_valid, &perm);
+            };
+            s = s + 1;
+        };
+    }
+
+    // === ENTRY FUNCTIONS === //
+    /// 1-tx entry point for actions that also require a fresh oracle price.
+    public entry fun register_event_with_prices(
         signer: &signer,
         validator: String,
         type_names: vector<String>,
@@ -263,7 +240,10 @@ module dev::QiaraBridgeV116 {
         nullifier: vector<u8>,
         raw_payload: vector<u8>,
         signature: vector<u8>,
-    ) acquires EventsStore, Permissions, PayoutSeeds {
+        price_symbols: vector<String>,
+        prices: vector<u128>,
+    ) acquires EventsStore, Permissions, PriceVotes, OracleCap {
+        assert!(vector::length(&price_symbols) == vector::length(&prices), ERROR_INVALID_TYPE);
         let (_, type_raw) = Payload::find_payload_value(utf8(b"consensus_type"), type_names, payload);
         let consensus_type = bcs_stream::deserialize_string(&mut bcs_stream::new(type_raw));
         if (consensus_type == utf8(b"none")) return;
@@ -274,7 +254,10 @@ module dev::QiaraBridgeV116 {
         let (_, event_type_raw) = Payload::find_payload_value(utf8(b"event_type"), type_names, payload);
         let event_type = bcs_stream::deserialize_string(&mut bcs_stream::new(event_type_raw));
 
-        let payout_seed = if (is_payout_event(&event_type)) randomness::bytes(32) else vector::empty<u8>();
+        if (!vector::is_empty(&prices)) {
+            record_price_vote(nullifier, validator, prices);
+        };
+
         let store = borrow_global_mut<EventsStore>(STORAGE);
         handle_main_event(
             signer,
@@ -287,7 +270,23 @@ module dev::QiaraBridgeV116 {
             signature,
             event_type,
             consensus_type,
-            payout_seed,
+            price_symbols,
+        );
+    }
+
+    /// Standard entry point for actions without price updates.
+    public entry fun register_event(
+        signer: &signer,
+        validator: String,
+        type_names: vector<String>,
+        payload: vector<vector<u8>>,
+        nullifier: vector<u8>,
+        raw_payload: vector<u8>,
+        signature: vector<u8>,
+    ) acquires EventsStore, Permissions, PriceVotes, OracleCap {
+        register_event_with_prices(
+            signer, validator, type_names, payload, nullifier, raw_payload, signature,
+            vector::empty(), vector::empty(),
         );
     }
 
@@ -302,8 +301,8 @@ module dev::QiaraBridgeV116 {
         signature: vector<u8>,
         event_type: String,
         consensus_type: String,
-        payout_seed: vector<u8>,
-    ) acquires Permissions, PayoutSeeds {
+        price_symbols: vector<String>,
+    ) acquires Permissions, PriceVotes, OracleCap {
         let first_seen = if (table::contains(tbl, nullifier)) {
             table::borrow(tbl, nullifier).time
         } else { 0 };
@@ -360,6 +359,7 @@ module dev::QiaraBridgeV116 {
         let votes = table::borrow_mut(tbl, nullifier);
         if (!votes.is_validated && (vector::length(&map::keys(&votes.votes)) as u64) >= min_unique) {
             votes.is_validated = true;
+            settle_price_votes(nullifier, &price_symbols, min_unique);
 
             if (event_type == utf8(b"Bridge Deposit")) {
                 let (name, _, shared, symbol, chain, provider, amount, rate, rewards, _) = Payload::prepare_bridge_deposit(type_names, payload);
@@ -450,16 +450,10 @@ module dev::QiaraBridgeV116 {
                 utf8(b"all")
             };
 
-            let payout_flow = is_payout_event(&event_type);
-            let emit_consensus_type = if (payout_flow) { utf8(b"settlement") } else { consensus_type };
-            if (payout_flow && exists<PayoutSeeds>(STORAGE)) {
-                table::upsert(&mut borrow_global_mut<PayoutSeeds>(STORAGE).seeds, nullifier, payout_seed);
-            };
-
-            let event_data = vector[
+            Event::emit_validation_event(utf8(b"Validated Event"), vector[
                 Event::create_data_struct(utf8(b"validator"), utf8(b"string"), bcs::to_bytes(&validator)),
                 Event::create_data_struct(utf8(b"event_type"), utf8(b"string"), bcs::to_bytes(&event_type)),
-                Event::create_data_struct(utf8(b"consensus_type"), utf8(b"string"), bcs::to_bytes(&emit_consensus_type)),
+                Event::create_data_struct(utf8(b"consensus_type"), utf8(b"string"), bcs::to_bytes(&consensus_type)),
                 Event::create_data_struct(utf8(b"identifier"), utf8(b"vector<u8>"), nullifier),
                 Event::create_data_struct(utf8(b"total_weight"), utf8(b"u128"), bcs::to_bytes(&(min_unique as u128))),
                 Event::create_data_struct(utf8(b"type_names"), utf8(b"vector<String>"), bcs::to_bytes(&type_names)),
@@ -467,11 +461,7 @@ module dev::QiaraBridgeV116 {
                 Event::create_data_struct(utf8(b"raw_payload"), utf8(b"vector<u8>"), raw_payload),
                 Event::create_data_struct(utf8(b"signatures"), utf8(b"vector<vector<u8>>"), bcs::to_bytes(&collect_sigs(votes))),
                 Event::create_data_struct(utf8(b"chain"), utf8(b"string"), bcs::to_bytes(&chain)),
-            ];
-            if (payout_flow) {
-                vector::push_back(&mut event_data, Event::create_data_struct(utf8(b"payout_seed"), utf8(b"vector<u8>"), payout_seed));
-            };
-            Event::emit_validation_event(utf8(b"Validated Event"), event_data);
+            ]);
         };
     }
 
@@ -480,12 +470,5 @@ module dev::QiaraBridgeV116 {
         let store = borrow_global<EventsStore>(@dev);
         assert!(table::contains(&store.main, identifier), ERROR_NOT_FOUND);
         *table::borrow(&store.main, identifier)
-    }
-
-    #[view]
-    public fun get_payout_seed(source_nullifier: vector<u8>): vector<u8> acquires PayoutSeeds {
-        let ps = borrow_global<PayoutSeeds>(@dev);
-        assert!(table::contains(&ps.seeds, source_nullifier), ERROR_NOT_FOUND);
-        *table::borrow(&ps.seeds, source_nullifier)
     }
 }
