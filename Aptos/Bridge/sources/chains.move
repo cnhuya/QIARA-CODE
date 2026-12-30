@@ -1,4 +1,4 @@
-module dev::QiaraBridgeV116 {
+module dev::QiaraBridgeV117 {
     use std::signer;
     use std::string::{String, utf8};
     use std::vector;
@@ -19,8 +19,8 @@ module dev::QiaraBridgeV116 {
     use dev::QiaraTokensOmnichainV102::{Self as TokensOmnichain, Access as TokensOmnichainAccess};
     use dev::QiaraVaultsV127::{Self as Market, Access as MarketAccess};
     use dev::QiaraGovernanceV46::{Self as Governance, Access as GovernanceAcess};
-    use dev::QiaraPayloadV116 as Payload;
-    use dev::QiaraValidatorsV116::{Self as Validators, Access as ValidatorsAccess};
+    use dev::QiaraPayloadV117 as Payload;
+    use dev::QiaraValidatorsV117::{Self as Validators, Access as ValidatorsAccess};
     use dev::QiaraPerpsOrdersV94::{Self as PerpOrders, Access as PerpOrdersAccess};
     use dev::QiaraPerpsV94::{Self as Perps, Access as PerpAccess};
     use dev::QiaraRanksV102::{Self as Ranks};
@@ -108,17 +108,6 @@ module dev::QiaraBridgeV116 {
         if (!exists<EventsStore>(@dev)) {
             move_to(admin, EventsStore { main: table::new() });
         };
-        if (!exists<OracleCap>(@dev)) {
-            move_to(admin, OracleCap { access: Oracle::give_access(admin) });
-        };
-        if (!exists<PriceVotes>(@dev)) {
-            move_to(admin, PriceVotes { votes: table::new() });
-        };
-    }
-
-    /// One-time helper for upgrading existing deployments.
-    public entry fun init_bridge_oracle(admin: &signer) {
-        assert!(signer::address_of(admin) == @dev, ERROR_NOT_ADMIN);
         if (!exists<OracleCap>(@dev)) {
             move_to(admin, OracleCap { access: Oracle::give_access(admin) });
         };
