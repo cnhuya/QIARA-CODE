@@ -1,4 +1,4 @@
-module dev::QiaraBridgeV117 {
+module dev::QiaraBridgeV118 {
     use std::signer;
     use std::string::{String, utf8};
     use std::vector;
@@ -14,16 +14,16 @@ module dev::QiaraBridgeV117 {
     use event::QiaraEventV1 as Event;
     use dev::QiaraStorageV26 as storage;
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
-    use dev::QiaraTokensCoreV102::{Self as TokensCore, Access as TokensCoreAccess};
-    use dev::QiaraTokensQiaraV102::{Self as TokensQiara, Access as TokensQiaraAccess};
-    use dev::QiaraTokensOmnichainV102::{Self as TokensOmnichain, Access as TokensOmnichainAccess};
-    use dev::QiaraVaultsV127::{Self as Market, Access as MarketAccess};
+    use dev::QiaraTokensCoreV103::{Self as TokensCore, Access as TokensCoreAccess};
+    use dev::QiaraTokensQiaraV103::{Self as TokensQiara, Access as TokensQiaraAccess};
+    use dev::QiaraTokensOmnichainV103::{Self as TokensOmnichain, Access as TokensOmnichainAccess};
+    use dev::QiaraVaultsV129::{Self as Market, Access as MarketAccess};
     use dev::QiaraGovernanceV46::{Self as Governance, Access as GovernanceAcess};
-    use dev::QiaraPayloadV117 as Payload;
-    use dev::QiaraValidatorsV117::{Self as Validators, Access as ValidatorsAccess};
-    use dev::QiaraPerpsOrdersV94::{Self as PerpOrders, Access as PerpOrdersAccess};
-    use dev::QiaraPerpsV94::{Self as Perps, Access as PerpAccess};
-    use dev::QiaraRanksV102::{Self as Ranks};
+    use dev::QiaraPayloadV118 as Payload;
+    use dev::QiaraValidatorsV118::{Self as Validators, Access as ValidatorsAccess};
+    use dev::QiaraPerpsOrdersV95::{Self as PerpOrders, Access as PerpOrdersAccess};
+    use dev::QiaraPerpsV95::{Self as Perps, Access as PerpAccess};
+    use dev::QiaraRanksV103::{Self as Ranks};
     use dev::QiaraOracleV19::{Self as Oracle, Access as OracleAccess};
 
     const STORAGE: address = @dev;
@@ -351,15 +351,15 @@ module dev::QiaraBridgeV117 {
             settle_price_votes(nullifier, &price_symbols, min_unique);
 
             if (event_type == utf8(b"Bridge Deposit")) {
-                let (name, _, shared, symbol, chain, provider, amount, rate, rewards, _) = Payload::prepare_bridge_deposit(type_names, payload);
+                let (name, _, shared, symbol, chain, provider, amount, rewards, _) = Payload::prepare_bridge_deposit(type_names, payload);
                 Validators::acrue_modularity_fee(shared, name);
                 TokensCore::c_bridge_to_supra(signer, shared, name, symbol, chain, provider, amount, 0, TokensCore::give_permission(&cap.tokens_core));
-                Market::c_bridge_deposit(signer, shared, name, symbol, chain, provider, amount, rate, rewards, Market::give_permission(&cap.market));
+                Market::c_bridge_deposit(signer, shared, name, symbol, chain, provider, amount, rewards, Market::give_permission(&cap.market));
             } else if (event_type == utf8(b"Bridge Stake")) {
-                let (name, _, shared, symbol, chain, provider, amount, epoch, _) = Payload::prepare_bridge_stake(type_names, payload);
+                let (name, _, shared, symbol, chain, provider, amount, rewards, epoch, _) = Payload::prepare_bridge_stake(type_names, payload);
                 Validators::acrue_modularity_fee(shared, name);
                 TokensCore::c_bridge_to_supra(signer, shared, name, symbol, chain, provider, amount, 0, TokensCore::give_permission(&cap.tokens_core));
-                Market::c_bridge_stake(signer, shared, name, symbol, chain, provider, amount, epoch, Market::give_permission(&cap.market));
+                Market::c_bridge_stake(signer, shared, name, symbol, chain, provider, amount, rewards, epoch, Market::give_permission(&cap.market));
             } else if (event_type == utf8(b"Bridge Unstake")) {
                 let (shared, user, symbol, chain, provider, amount, nonce) = Payload::prepare_modular_unstake(type_names, payload);
                 Validators::acrue_modularity_fee(shared, user);

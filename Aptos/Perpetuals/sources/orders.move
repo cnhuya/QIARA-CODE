@@ -1,4 +1,4 @@
-module dev::QiaraPerpsOrdersV94 {
+module dev::QiaraPerpsOrdersV95 {
     use std::signer;
     use std::string::{Self, String, utf8};
     use aptos_std::table::{Self, Table};
@@ -8,9 +8,9 @@ module dev::QiaraPerpsOrdersV94 {
     use event::QiaraEventV1::{Self as Event};
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
 
-    use dev::QiaraLiquidityV127::{Self as Liquidity};
-    use dev::QiaraChainTypesV102::{Self as ChainTypes};
-    use dev::QiaraTokenTypesV102::{Self as TokensTypes};
+    use dev::QiaraLiquidityV129::{Self as Liquidity};
+    use dev::QiaraChainTypesV103::{Self as ChainTypes};
+    use dev::QiaraTokenTypesV103::{Self as TokensTypes};
 
     // === ERRORS === //
     const ERROR_NOT_ADMIN: u64 = 0;

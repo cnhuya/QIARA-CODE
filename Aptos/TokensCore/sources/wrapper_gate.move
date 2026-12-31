@@ -1,4 +1,4 @@
-module dev::QiaraWrapperGateV102 {
+module dev::QiaraWrapperGateV103 {
     use std::signer;
     use std::option;
     use std::vector;
@@ -10,7 +10,7 @@ module dev::QiaraWrapperGateV102 {
     use aptos_framework::primary_fungible_store;
     use aptos_framework::object::{Self, Object};
 
-    use dev::QiaraTokensCoreV102::{Self as TokensCore, Access as TokensCoreAccess};
+    use dev::QiaraTokensCoreV103::{Self as TokensCore, Access as TokensCoreAccess};
     use dev::QiaraSharedV18::{Self as Shared, Access as SharedAccess};
 
 // === ERRORS === //

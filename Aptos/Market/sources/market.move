@@ -1,4 +1,4 @@
-module dev::QiaraVaultsV127 {
+module dev::QiaraVaultsV129 {
     use std::signer;
     use std::string::{Self as String, String, utf8};
     use std::timestamp;
@@ -18,22 +18,22 @@ module dev::QiaraVaultsV127 {
     use aptos_framework::coin;
     use aptos_framework::aptos_coin::AptosCoin;
 
-    use dev::QiaraTokensCoreV102::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
-    use dev::QiaraTokensOmnichainV102::{Self as TokensOmnichain};
-    use dev::QiaraTokensMetadataV102::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
-    use dev::QiaraTokensTiersV102::{Self as TokensTiers};
-    use dev::QiaraWrapperGateV102::{Self as WrapperGate};
+    use dev::QiaraTokensCoreV103::{Self as TokensCore, CoinMetadata, Access as TokensCoreAccess};
+    use dev::QiaraTokensOmnichainV103::{Self as TokensOmnichain};
+    use dev::QiaraTokensMetadataV103::{Self as TokensMetadata, VMetadata, Access as TokensMetadataAccess};
+    use dev::QiaraTokensTiersV103::{Self as TokensTiers};
+    use dev::QiaraWrapperGateV103::{Self as WrapperGate};
 
 use dev::QiaraOracleV19::{Self as Oracle, Access as OracleAccess};
 
-    use dev::QiaraMarginV102::{Self as Margin, Access as MarginAccess};
-    use dev::QiaraRanksV102::{Self as Points, Access as PointsAccess};
-    use dev::QiaraRIV102::{Self as RI};
-    use dev::QiaraBurnedQiaraV102::{Self as BurnedQiara};
+    use dev::QiaraMarginV103::{Self as Margin, Access as MarginAccess};
+    use dev::QiaraRanksV103::{Self as Points, Access as PointsAccess};
+    use dev::QiaraRIV103::{Self as RI};
+    use dev::QiaraBurnedQiaraV103::{Self as BurnedQiara};
 
-    use dev::QiaraTokenTypesV102::{Self as TokensTypes};
-    use dev::QiaraChainTypesV102::{Self as ChainTypes};
-    use dev::QiaraProviderTypesV102::{Self as ProviderTypes};
+    use dev::QiaraTokenTypesV103::{Self as TokensTypes};
+    use dev::QiaraChainTypesV103::{Self as ChainTypes};
+    use dev::QiaraProviderTypesV103::{Self as ProviderTypes};
 
     use dev::QiaraStorageV26::{Self as storage};
     use dev::QiaraCapabilitiesV26::{Self as capabilities};
@@ -42,8 +42,8 @@ use dev::QiaraOracleV19::{Self as Oracle, Access as OracleAccess};
 
     use dev::QiaraGasV17::{Self as Gas, Access as GasAccess};
 
-    use dev::QiaraLiquidityV127::{Self as Liquidity, Access as LiquidityAccess};
-    use dev::QiaraTokenVaultsV127::{Self as TokenVaults, Access as TokenVaultsAccess};
+    use dev::QiaraLiquidityV129::{Self as Liquidity, Access as LiquidityAccess};
+    use dev::QiaraTokenVaultsV129::{Self as TokenVaults, Access as TokenVaultsAccess};
 
     use dev::QiaraGenesisV4::{Self as Genesis};
     use dev::QiaraNonceV4::{Self as Nonce};
@@ -123,7 +123,6 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         chain: String,
         provider: String,
         amount: u64,
-        lend_rate: u64,
         reward: u64,
         permission: Permission
     ) acquires Permissions {
@@ -234,7 +233,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         Event::emit_market_event(utf8(b"Bridge Deposit"), data);
     }
 
-    public fun c_bridge_stake(validator: &signer, shared: String, sender: vector<u8>, token: String, chain: String, provider: String, amount: u64, epoch: u64, permission: Permission) acquires Permissions {
+    public fun c_bridge_stake(validator: &signer, shared: String, sender: vector<u8>, token: String, chain: String, provider: String, amount: u64, reward: u64, epoch: u64, permission: Permission) acquires Permissions {
         let max_stake_epoch = storage::expect_u64(storage::viewConstant(utf8(b"QiaraMarket"), utf8(b"MAX_STAKE_EPOCH")));
         assert!(epoch <= max_stake_epoch, ERROR_STAKE_EXCEEDS_MAX_ALLOWED_EPOCH);
         Shared::assert_is_sub_owner(shared, sender);
@@ -252,6 +251,8 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         //Liquidity::admin_accrue_rewards_from_lz(validator, token, chain, provider, reward, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
         let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(validator, shared, sender, token, chain, provider);
         let gas_rate = Gas::add_deposit(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
+
+        Liquidity::admin_accrue_rewards_from_lz(validator, token, chain, provider, reward, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
 
         let obj = Shared::ensure_shared_fungible_storage(shared,TokensCore::get_metadata(token), Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access));
         let fa = TokensCore::withdraw(shared, obj, amount, chain);
@@ -602,7 +603,7 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         Event::emit_market_event(utf8(b"Bridge Borrow"),data);
     }
 
-    public fun c_bridge_repay(validator: &signer, shared: String, sender: vector<u8>,token: String, chain: String, provider: String, amount: u64, lend_rate: u64, permission: Permission) acquires Permissions {
+    public fun c_bridge_repay(validator: &signer, shared: String, sender: vector<u8>,token: String, chain: String, provider: String, amount: u64, permission: Permission) acquires Permissions {
         let amount_u256 = (amount as u256)*1000000000000000000;
         let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares,total_staked_locked_fee, last_update, new_total_perp_leverage_borrowed, new_total_trader_profit_paid, new_total_trader_loss_captured) = Liquidity::return_raw_vault(token, chain, provider);
         //let (_, fee) = TokensMetadata::impact(token, amount_u256, total_deposited, false, utf8(b"spot"), TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).tokens_metadata));
