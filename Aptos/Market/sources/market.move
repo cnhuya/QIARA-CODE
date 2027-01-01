@@ -239,30 +239,39 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         Shared::assert_is_sub_owner(shared, sender);
         let amount_u256 = (amount as u256)*1000000000000000000;
 
-        let (total_liquidity, total_borrowed, total_deposited, total_staked, total_native_accumulated_rewards, total_accumulated_interest, virtual_borrowed, virtual_deposited, total_shares, total_staked_locked_fee, last_update,             new_total_perp_leverage_borrowed,
-            new_total_trader_profit_paid,
-            new_total_trader_loss_captured,) = Liquidity::return_raw_vault(token, chain, provider);
-        //let (_, _fee) = TokensMetadata::impact(token, amount_u256/1000000000000000000, total_deposited/1000000000000000000, true, utf8(b"spot"), TokensMetadata::give_permission(&borrow_global<Permissions>(@dev).tokens_metadata));
-    
-        
-        //let (amount_u256,fee) = assert_minimal_fee(token, chain, provider,  amount_u256, _fee);
-        //if(amount_u256 == 0) { return };
+        // NOTE: pre-stake Liquidity::return_raw_vault was removed — all its returned values
+        // were only used by the event below, which now reads post-stake state instead.
 
-        //Liquidity::admin_accrue_rewards_from_lz(validator, token, chain, provider, reward, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
-        let (total_rewards, total_interest, user_borrow_interest, user_lend_rewards, user_points, total_apr, borrow_apr, utilization, price, user_gas_reducted, user_xp_increased, shares_ratio) = new_accrue(validator, shared, sender, token, chain, provider);
+        // 1. Accrue user's existing balance BEFORE adding the new stake
+        //    Only user-scoped fields + price are consumed from accrue; the global
+        //    totals/APR/utilization/ratio are re-computed after the stake below.
+        let (
+            _total_rewards_pre,
+            _total_interest_pre,
+            user_borrow_interest,
+            user_lend_rewards,
+            user_points,
+            _total_apr_pre,
+            _borrow_apr_pre,
+            _utilization_pre,
+            price,
+            user_gas_reducted,
+            user_xp_increased,
+            _shares_ratio_pre,
+        ) = new_accrue(validator, shared, sender, token, chain, provider);
+
         let gas_rate = Gas::add_deposit(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
 
         Liquidity::admin_accrue_rewards_from_lz(validator, token, chain, provider, reward, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
 
-        let obj = Shared::ensure_shared_fungible_storage(shared,TokensCore::get_metadata(token), Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access));
+        let obj = Shared::ensure_shared_fungible_storage(shared, TokensCore::get_metadata(token), Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access));
         let fa = TokensCore::withdraw(shared, obj, amount, chain);
 
-        // 1. Deposit standard assets and retrieve physical LP shares
+        // Deposit standard assets and retrieve physical LP shares
         let shares_fa = Liquidity::deposit_token(validator, token, chain, provider, false, fa, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
         Liquidity::add_stake(token, chain, provider, amount_u256, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
 
-
-        let (_, _, _, _, user_staked, _, _, _, _, _,  _, _, user_lock_period) = Margin::get_user_raw_balance(shared, token, chain, provider);
+        let (_, _, _, _, user_staked, _, _, _, _, _, _, _, user_lock_period) = Margin::get_user_raw_balance(shared, token, chain, provider);
         let current_epoch = Genesis::return_epoch();
         let current_epoch_u256 = (current_epoch as u256);
         let epoch_u256 = (epoch as u256);
@@ -285,14 +294,52 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
         Liquidity::add_staked_locked_fee(token, chain, provider, stake_fee, Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
 
         // Persist the updated weighted target unlock epoch in state
-        Margin::update_user_lock_period(shared, sender, token, chain, provider, (current_epoch as u64), (weighted_duration  as u64), Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
+        Margin::update_user_lock_period(shared, sender, token, chain, provider, (current_epoch as u64), (weighted_duration as u64), Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
 
-        // 2. Deposit physical LP shares directly using Shared's secure storage logic
+        // Deposit physical LP shares directly using Shared's secure storage logic
         let lp_metadata = Liquidity::return_lp_metadata(token, chain, provider);
         let user_lp_store = Shared::ensure_shared_fungible_storage(shared, lp_metadata, Shared::give_permission(&borrow_global<Permissions>(@dev).shared_access));
         fungible_asset::deposit(user_lp_store, shares_fa);
 
         Margin::add_stake(shared, sender, token, chain, provider, amount_u256, Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
+
+        // 2. Re-fetch post-stake vault state (same block as c_bridge_deposit)
+        let (
+            _,
+            new_total_borrowed,
+            new_total_deposited,
+            new_total_staked,
+            new_total_native_rewards,
+            new_total_interest,
+            new_virtual_borrowed,
+            new_virtual_deposited,
+            new_total_shares,
+            new_total_staked_locked_fee,
+            _new_last_update,
+            _new_total_perp_leverage_borrowed,
+            _new_total_trader_profit_paid,
+            new_total_trader_loss_captured,
+        ) = Liquidity::return_raw_vault(token, chain, provider);
+
+        let new_utilization = Liquidity::get_utilization_ratio(
+            new_total_deposited,
+            new_virtual_deposited,
+            new_total_borrowed,
+            new_virtual_borrowed,
+            new_total_staked
+        );
+        let metadata = TokensMetadata::get_coin_metadata_by_symbol(token);
+        let id = (TokensMetadata::get_coin_metadata_tier(&metadata) as u8);
+        let (_, new_total_apr, new_borrow_apr) = Liquidity::calculate_minimal_apr(id, new_utilization);
+        let new_shares_ratio = calculate_redeem_ratio(
+            new_total_deposited,
+            new_total_interest,
+            new_total_native_rewards,
+            new_total_staked_locked_fee,
+            new_total_staked,
+            new_total_trader_loss_captured,
+            new_total_shares
+        );
 
         let data = vector[
             Event::create_data_struct(utf8(b"consensus_type"), utf8(b"string"), bcs::to_bytes(&utf8(b"zk"))),
@@ -304,33 +351,36 @@ const ERROR_SHARED_STORE_INSUFFICIENT_BALANCE: u64 = 1003;
             Event::create_data_struct(utf8(b"provider"), utf8(b"string"), bcs::to_bytes(&provider)),
 
             Event::create_data_struct(utf8(b"amount"), utf8(b"u256"), bcs::to_bytes(&amount_u256)),
-            
+
             Event::create_data_struct(utf8(b"points"), utf8(b"u256"), bcs::to_bytes(&user_points)),
             Event::create_data_struct(utf8(b"lend_rewards"), utf8(b"u256"), bcs::to_bytes(&user_lend_rewards)),
-        
-            Event::create_data_struct(utf8(b"total_rewards"), utf8(b"u256"), bcs::to_bytes(&total_rewards)),
-            Event::create_data_struct(utf8(b"total_interest"), utf8(b"u256"), bcs::to_bytes(&total_interest)),
-            Event::create_data_struct(utf8(b"total_apr"), utf8(b"u256"), bcs::to_bytes(&total_apr)),
-            Event::create_data_struct(utf8(b"borrow_apr"), utf8(b"u256"), bcs::to_bytes(&borrow_apr)),
-            Event::create_data_struct(utf8(b"utilization"), utf8(b"u256"), bcs::to_bytes(&utilization)),
+
+            // NOTE: field key aligned with c_bridge_deposit.
+            // If any downstream consumer still expects "total_rewards", rename the key
+            // back and keep the new_total_native_rewards value.
+            Event::create_data_struct(utf8(b"total_native_rewards"), utf8(b"u256"), bcs::to_bytes(&new_total_native_rewards)),
+            Event::create_data_struct(utf8(b"total_interest"), utf8(b"u256"), bcs::to_bytes(&new_total_interest)),
+            Event::create_data_struct(utf8(b"total_apr"), utf8(b"u256"), bcs::to_bytes(&new_total_apr)),
+            Event::create_data_struct(utf8(b"borrow_apr"), utf8(b"u256"), bcs::to_bytes(&new_borrow_apr)),
+            Event::create_data_struct(utf8(b"utilization"), utf8(b"u256"), bcs::to_bytes(&new_utilization)),
 
             Event::create_data_struct(utf8(b"additional_xp_from_ref_code"), utf8(b"u256"), bcs::to_bytes(&user_xp_increased)),
             Event::create_data_struct(utf8(b"fee_reduced_from_ref_code"), utf8(b"u256"), bcs::to_bytes(&user_gas_reducted)),
 
-            Event::create_data_struct(utf8(b"ratio"), utf8(b"u256"), bcs::to_bytes(&shares_ratio)),
+            Event::create_data_struct(utf8(b"ratio"), utf8(b"u256"), bcs::to_bytes(&new_shares_ratio)),
 
-            Event::create_data_struct(utf8(b"total_deposited"), utf8(b"u256"), bcs::to_bytes(&total_deposited)),
-            Event::create_data_struct(utf8(b"total_borrowed"), utf8(b"u256"), bcs::to_bytes(&total_borrowed)),
-            Event::create_data_struct(utf8(b"total_staked"), utf8(b"u256"), bcs::to_bytes(&total_staked)),
+            Event::create_data_struct(utf8(b"total_deposited"), utf8(b"u256"), bcs::to_bytes(&new_total_deposited)),
+            Event::create_data_struct(utf8(b"total_borrowed"), utf8(b"u256"), bcs::to_bytes(&new_total_borrowed)),
+            Event::create_data_struct(utf8(b"total_staked"), utf8(b"u256"), bcs::to_bytes(&new_total_staked)),
             Event::create_data_struct(utf8(b"price"), utf8(b"u256"), bcs::to_bytes(&price)),
-            
         ];
 
-        if(user_borrow_interest > 0){
-            vector::push_back(&mut data, Event::create_data_struct(utf8(b"borrow_interest"), utf8(b"u256"), bcs::to_bytes(&user_borrow_interest)))
+        if (user_borrow_interest > 0) {
+            vector::push_back(&mut data, Event::create_data_struct(utf8(b"borrow_interest"), utf8(b"u256"), bcs::to_bytes(&user_borrow_interest)));
         };
         Event::emit_market_event(utf8(b"Bridge Stake"), data);
     }
+
 
     public entry fun request_unstake(user: &signer, shared: String, symbol: String, chain: String, provider: String, amount: u64, receiver: vector<u8>) {
         Shared::assert_is_sub_owner(shared, bcs::to_bytes(&signer::address_of(user)));
@@ -1329,14 +1379,11 @@ let existing_rem = if ((user_lock_period as u256) > current_epoch_u256) {
          user_gas_reducted, user_xp_increased, shares_ratio) =
         new_accrue(validator, shared, user, token, chain, provider);
 
-    let (amount_u256, _fee) = handle_withdrawal_fee(token, chain, provider, amount_u256);
     if (amount_u256 == 0) { return 0 };
 
     Gas::add_borrow(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
 
     Liquidity::add_virtual_borrow(token, chain, provider, amount_u256,
-        Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
-    Liquidity::remove_deposit(token, chain, provider, amount_u256,
         Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
     Margin::add_virtual_borrow(shared, user, token, chain, provider, amount_u256,
         Margin::give_permission(&borrow_global<Permissions>(@dev).margin));
@@ -1390,8 +1437,6 @@ public fun p_virtual_repay(
     Gas::add_deposit(token, amount_u256, Gas::give_permission(&borrow_global<Permissions>(@dev).gas));
 
     Liquidity::remove_virtual_borrow(token, chain, provider, amount_u256,
-        Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
-    Liquidity::add_deposit(token, chain, provider, amount_u256,
         Liquidity::give_permission(&borrow_global<Permissions>(@dev).liquidity));
     Margin::remove_virtual_borrow(shared, user, token, chain, provider, amount_u256,
         Margin::give_permission(&borrow_global<Permissions>(@dev).margin));

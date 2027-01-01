@@ -4,11 +4,13 @@ use qiara::program::Qiara;
 use qiara::{EpochConfig, ProviderRegistry, Registry, SignatureBuffer, ValidatorState};
 use serde::{Deserialize, Serialize};
 
-declare_id!("3AyGPU1WaKuiawCAmxz6ykY89Wr6NYT1jBBKqmWaQX3L");
+declare_id!("AKiipRLtZ1AhPxdB5GFmPTj12A4SXYEUPCQUwmrJJLjG");
 
-const DEFAULT_MIN_RATE: u64 = 2_750_000;
-const DEFAULT_MAX_RATE: u64 = 11_275_000;
-const YIELD_DENOMINATOR: u128 = 259_200_000_000_000; // 360_000_000_000
+const DEFAULT_MIN_RATE: u64 = 5_000_000;
+const DEFAULT_MAX_RATE: u64 = 7_500_000;
+//const YIELD_DENOMINATOR: u128 = 259_200_000_000_000; // 360_000_000_000
+// 365 days * 86_400 seconds * 10^8
+const YIELD_DENOMINATOR: u128 = 3_153_600_000_000_000;
 
 #[derive(AnchorSerialize, AnchorDeserialize, Serialize, Deserialize, Clone, Debug)]
 pub struct DirectWithdrawPayload {
@@ -764,8 +766,8 @@ pub fn get_pseudo_random_range(vault: &mut Vault, payer: &Pubkey) -> Result<u64>
     let hash_bytes = anchor_lang::solana_program::keccak::hash(&msg_bytes).to_bytes();
     let val_u64 = u64::from_le_bytes(hash_bytes[..8].try_into().unwrap());
 
-    const DEFAULT_MIN_RATE: u64 = 2_750_000;
-    const DEFAULT_MAX_RATE: u64 = 11_275_000;
+    //const DEFAULT_MIN_RATE: u64 = 2_750_000;
+    //const DEFAULT_MAX_RATE: u64 = 11_275_000;
 
     let midpoint = DEFAULT_MIN_RATE + (DEFAULT_MAX_RATE - DEFAULT_MIN_RATE) / 2;
     let deviation = (DEFAULT_MAX_RATE - DEFAULT_MIN_RATE) / 10; // 10%
