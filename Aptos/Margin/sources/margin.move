@@ -478,7 +478,7 @@ module dev::QiaraMarginV103 {
                 let metadata = TokensMetadata::get_coin_metadata_by_symbol(token);
                 let price = (TokensMetadata::get_coin_metadata_price(&metadata) as u256);
                 let denom = (TokensMetadata::get_coin_metadata_denom(&metadata) as u256);
-                let base_efficiency = (TokensMetadata::get_coin_metadata_tier_efficiency(&metadata) as u256);
+                let base_efficiency = (TokensMetadata::get_coin_metadata_tier_efficiency(&metadata) as u256) * 10_000;
                 let deflation_ltv_increase = (TokensMetadata::calculate_deflationary_bonus(TokensMetadata::get_coin_metadata_deflation_tier(&metadata)) as u256);
                 let efficiency = calculate_increased_efficiency(base_efficiency + deflation_ltv_increase, ltv_increase_missing);
 

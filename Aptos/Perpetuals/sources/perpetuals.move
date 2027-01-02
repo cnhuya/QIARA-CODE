@@ -1038,9 +1038,9 @@ let current_idx = Liquidity::get_perp_borrow_index(
         (principal * (current_idx - position.borrow_index_snapshot)) / SCALE_1E18
     }
 
-    fun compute_used_margin_usd(size: u256, price: u256, asset_denom: u256, leverage: u256): u256 {
+fun compute_used_margin_usd(size: u256, price: u256, asset_denom: u256, leverage: u256): u256 {
         if (size == 0 || leverage == 0 || asset_denom == 0) { return 0 };
-        (size * price * 100 * SCALE_1E18) / (asset_denom * leverage)
+        (size * price * 100 * 10 * SCALE_1E18) / (asset_denom * leverage)
     }
 
     fun assert_vault_liquidity(
